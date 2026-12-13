@@ -76,10 +76,22 @@ function TimelineTrack({
               cls={sched.isRedFlag && isFifo ? 'tl-seg--rfhatch' : 'tl-seg--wait'}
               label={sched.isRedFlag && isFifo ? 'stuck in line' : undefined}
             />
-            {/* batch setup: dispatch → service start */}
-            {sched.batchId && (
-              <Seg from={sched.dispatchMinute} to={sched.startMinute} tEnd={tEnd} cls="tl-seg--setup" label="prep" />
-            )}
+            {/* batch setup only spans the tray prep; later group members keep
+                waiting while earlier ones are seen — render that as wait, not prep */}
+            {sched.batchId && (() => {
+              const setupEnd = Math.min(
+                sched.startMinute,
+                sched.dispatchMinute + COHORT_CONFIGS[sched.cohortId].batchSetupMin
+              );
+              return (
+                <>
+                  <Seg from={sched.dispatchMinute} to={setupEnd} tEnd={tEnd} cls="tl-seg--setup" label="prep" />
+                  {sched.startMinute > setupEnd && (
+                    <Seg from={setupEnd} to={sched.startMinute} tEnd={tEnd} cls="tl-seg--wait" />
+                  )}
+                </>
+              );
+            })()}
             {/* nurse contact */}
             <Seg
               from={sched.startMinute} to={sched.contactEndMinute} tEnd={tEnd}
@@ -126,7 +138,11 @@ export default function ProofSimulator() {
   const inputs = useMemo(() => [...LAGOS_PHC_MORNING_40, ...extras], [extras]);
   const result = useMemo(() => runClinicSimulation(inputs, nurses, 8), [inputs, nurses]);
   const tEnd = useMemo(
-    () => Math.max(...result.fifo.schedule.map((s) => s.endMinute), ...result.clearline.schedule.map((s) => s.endMinute)),
+    () => Math.max(
+      ...result.fifo.schedule.map((s) => s.endMinute),
+      ...result.emergencyFirstFifo.schedule.map((s) => s.endMinute),
+      ...result.clearline.schedule.map((s) => s.endMinute)
+    ),
     [result]
   );
 
@@ -250,12 +266,24 @@ export default function ProofSimulator() {
           {[1, 2, 3].map((n) => (
             <button key={n} className={`btn btn--sm ${nurses === n ? 'btn--primary' : ''}`} onClick={() => setNurses(n)}>{n}</button>
           ))}
-          {extras.length > 0 && <button className="btn btn--sm" onClick={() => setExtras([])}>Clear added</button>}
+          {extras.length > 0 && (
+            <button
+              className="btn btn--sm"
+              onClick={() => {
+                setExtras([]);
+                if (pinnedToken.startsWith('X-') || !LAGOS_PHC_MORNING_40.some((p) => p.token === pinnedToken)) {
+                  setPinnedToken('Q-14');
+                }
+              }}
+            >
+              Clear added
+            </button>
+          )}
         </div>
       </div>
 
       <div className="card" style={{ marginBottom: 14 }}>
-        <div className="section-title">Follow One Patient Through Both Lines</div>
+        <div className="section-title">Follow One Patient Across All Three Queues</div>
         <div className="chips" style={{ marginBottom: 10 }}>
           {pinPills.map((tk) => (
             <button
@@ -400,7 +428,7 @@ export default function ProofSimulator() {
       <div className="baseline" style={{ marginBottom: 14 }}>
         {baselineCell('One Single Line', 'first come, first served', fm, 'Urgent patients wait behind routine visits.', '')}
         {baselineCell('Urgent First (No Groups)', 'one-by-one care, urgent jumps ahead', em, 'Protects urgent cases, but normal waits get longer.', '')}
-        {baselineCell('Clearline Groups', 'urgent first + grouped routine visits', cm, 'Cuts wait times in half while protecting urgent cases.', 'baseline__cell--win')}
+        {baselineCell('Clearline Groups', 'urgent first + grouped routine visits', cm, `Cuts typical wait by ${delta.medianWaitReductionPct}% (${delta.medianWaitSavedMin}m saved); urgent median ${cm.redFlagMedianWaitMin}m vs ${em.redFlagMedianWaitMin}m priority-only.`, 'baseline__cell--win')}
       </div>
 
       <div className="card">
@@ -413,7 +441,7 @@ export default function ProofSimulator() {
               <thead>
                 <tr>
                   <th>Visit Type</th><th>Desk</th><th>One-by-one (min)</th><th>Tray setup</th>
-                  <th>Per patient</th><th>Test read</th><th>Group size</th><th>Max wait cap</th>
+                  <th>Per patient</th><th>Test read</th><th>Group size</th><th>Ready after (min)</th>
                 </tr>
               </thead>
               <tbody>
@@ -431,6 +459,9 @@ export default function ProofSimulator() {
                 ))}
               </tbody>
             </table>
+            <div className="hint" style={{ marginTop: 8 }}>
+              Modeled 40-patient morning · ready-after time marks when a waiting group becomes eligible for the next free nurse.
+            </div>
             <div className="hint" style={{ marginTop: 8 }}>
               Group time = tray setup + (per patient × group size) + test read. For 8 malaria tests:
               4 + 3×8 + 15 = {computeBatchDuration('malaria_rdt', 8)} min vs {8 * COHORT_CONFIGS.malaria_rdt.soloStationMin} min one-by-one, keeping the full 15-min read on every test.

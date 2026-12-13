@@ -35,7 +35,7 @@ interface Props {
 
 export default function PatientPass({ token, isPatientLinkMode, onSelectToken, onBackToBoard }: Props) {
   const clinic = useClinic();
-  const { patients } = clinic;
+  const { patients, nowMs } = clinic;
   const prevStatus = useRef<string | null>(null);
 
   const patient: ClinicPatient | undefined = useMemo(
@@ -70,6 +70,11 @@ export default function PatientPass({ token, isPatientLinkMode, onSelectToken, o
   const isDone = patient?.status === 'completed';
   const isBatchable = Boolean(cfg?.isBatchable);
 
+  // a return window in the past (or about to pass) must never read as "step out"
+  const returnAtMs = patient?.returnWindowIso ? new Date(patient.returnWindowIso).getTime() : null;
+  const windowDue = !returnAtMs || returnAtMs <= nowMs + 60_000;
+  const dueSoon = isBatchable && patient?.status === 'waiting' && windowDue;
+
   const statusText = (() => {
     if (!patient || !cfg) return '';
     if (isDone) return 'Seen — thank you. You may go home.';
@@ -85,7 +90,8 @@ export default function PatientPass({ token, isPatientLinkMode, onSelectToken, o
     if (isConsult && patient.status === 'waiting') return 'Waiting for Consult Room 2 — stay nearby; you will be called individually.';
     if (isCalled || inSession) return `Batch Open — Return to ${cfg.stationName} now.`;
     if (isBatchable) {
-      return `Step out — locked return window ~${fmtClock(patient.returnWindowIso)}. No need to sit on the bench.`;
+      if (dueSoon) return 'Stay nearby — your group is due to be called soon.';
+      return `Step out — return around ~${fmtClock(patient.returnWindowIso)}. No need to sit on the bench.`;
     }
     return 'Please wait nearby — you will be called.';
   })();
@@ -107,7 +113,11 @@ export default function PatientPass({ token, isPatientLinkMode, onSelectToken, o
         row(`  GROUP:  ${cfg.shortCode} — ${cfg.label}`),
         row(`  DESK:   ${cfg.stationName}`),
         row(`  IN:     ${fmtClock(patient.checkedInAtIso)}`),
-        ...(patient.returnWindowIso ? [row(`  RETURN: ~${fmtClock(patient.returnWindowIso)}`)] : []),
+        ...(dueSoon
+          ? [row('  STATUS: Due soon — stay nearby')]
+          : patient.returnWindowIso
+            ? [row(`  RETURN: ~${fmtClock(patient.returnWindowIso)}`)]
+            : []),
         row(''),
         row('  Keep this slip. When your'),
         row('  group opens you will be'),
@@ -150,7 +160,7 @@ export default function PatientPass({ token, isPatientLinkMode, onSelectToken, o
             No patient is registered under token <strong className="mono">{token}</strong>.
             Please confirm your token at the Triage Desk — a nurse can reprint your ticket.
           </p>
-          {onBackToBoard && (
+          {!isPatientLinkMode && onBackToBoard && (
             <button className="btn" onClick={onBackToBoard}>Back to Staff Board</button>
           )}
         </div>
@@ -203,7 +213,7 @@ export default function PatientPass({ token, isPatientLinkMode, onSelectToken, o
                 {qrMarkup && (
                   <div className="slip-qr" title={`Scan to open live pass — ${patient.token}`}>
                     <span dangerouslySetInnerHTML={{ __html: qrMarkup }} />
-                    <div className="hint" style={{ fontSize: 11, marginTop: 4 }}>Scan → live ticket</div>
+                    <div className="hint" style={{ fontSize: 11, marginTop: 4 }}>Same-browser live link · printed slip works standalone</div>
                   </div>
                 )}
               </div>
@@ -212,10 +222,11 @@ export default function PatientPass({ token, isPatientLinkMode, onSelectToken, o
               </button>
             </div>
             <div className="card">
-              <div className="section-title">Text Message Alert (Preview)</div>
+              <div className="section-title">Text Message Alert (Simulated Preview)</div>
               <div className="sms">{smsText}</div>
-              <div className="hint" style={{ marginTop: 6 }}>{smsText.length} chars — sent when your group is called.</div>
+              <div className="hint" style={{ marginTop: 6 }}>{smsText.length} chars — preview only (no real SMS is sent in this browser prototype).</div>
             </div>
+            {!isPatientLinkMode && (
             <div className="card">
               <div className="section-title">Check-In Summary</div>
               <div style={{ fontSize: 13.5 }}>“{patient.rawComplaint}”</div>
@@ -229,6 +240,7 @@ export default function PatientPass({ token, isPatientLinkMode, onSelectToken, o
                 {patient.overriddenFrom && <span className="badge">desk changed from {patient.overriddenFrom}</span>}
               </div>
             </div>
+            )}
           </div>
         </div>
       )}

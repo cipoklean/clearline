@@ -85,6 +85,9 @@ export interface IntakeExtraction {
   subjectNote?: string;
   symptoms: SymptomCode[];
   negatedSymptoms?: SymptomCode[];
+  ambiguousSymptoms?: SymptomCode[];
+  ambiguityNote?: string;
+  invalidVitals?: string[];
   durationHours: number | null;
   vitals?: VitalSigns;
   confidence: number;

@@ -83,18 +83,38 @@ export default function CommandBoard({ onOpenPass }: { onOpenPass?: (token: stri
     setDrawerSession(sessionId ?? null);
   };
 
+  // a lane can hold several concurrent called groups; the drawer always shows
+  // exactly one session so counts and finish buttons act on the same set
+  const laneSessions = drawerCohort
+    ? [
+        ...new Set(
+          patients
+            .filter(
+              (p) =>
+                p.decision.lane === drawerCohort &&
+                (p.status === 'batch_called' || p.status === 'in_session') &&
+                p.batchSessionId
+            )
+            .map((p) => p.batchSessionId as string)
+        ),
+      ]
+    : [];
+  const activeSessionId = drawerCohort
+    ? drawerSession && laneSessions.includes(drawerSession)
+      ? drawerSession
+      : laneSessions[0] ?? null
+    : null;
   const drawerPatients = drawerCohort
     ? patients
         .filter(
           (p) =>
             p.decision.lane === drawerCohort &&
             (p.status === 'batch_called' || p.status === 'in_session') &&
-            (!drawerSession || p.batchSessionId === drawerSession || !p.batchSessionId)
+            (activeSessionId ? p.batchSessionId === activeSessionId : !p.batchSessionId)
         )
         .sort((a, b) => a.token.localeCompare(b.token))
     : [];
   const drawerCheckedIn = drawerPatients.filter((p) => p.status === 'in_session');
-  const activeSessionId = drawerSession ?? drawerPatients.find((p) => p.batchSessionId)?.batchSessionId ?? null;
 
   return (
     <div>
@@ -263,6 +283,20 @@ export default function CommandBoard({ onOpenPass }: { onOpenPass?: (token: stri
             </div>
             <button className="btn btn--sm btn--ghost" onClick={() => { setDrawerCohort(null); setDrawerSession(null); }}>✕</button>
           </div>
+          {laneSessions.length > 1 && (
+            <div className="seg" style={{ marginBottom: 10 }}>
+              {laneSessions.map((sid) => (
+                <button
+                  key={sid}
+                  type="button"
+                  className={`seg__btn ${sid === activeSessionId ? 'seg__btn--on' : ''}`}
+                  onClick={() => setDrawerSession(sid)}
+                >
+                  Group {sid}
+                </button>
+              ))}
+            </div>
+          )}
           <div className="drawer__list">
             {drawerPatients.length === 0 && <span className="hint">No patients called in this group.</span>}
             {drawerPatients.map((p) => (

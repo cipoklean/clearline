@@ -185,4 +185,78 @@ describe('Adversarial clinical safety & multilingual regression suite', () => {
     expect(ex.symptoms).toEqual(['severe_headache']);
     expect(ex.confidence).toBeLessThan(0.91);
   });
+
+  it('scans all symptom occurrences so an earlier denial never suppresses a later affirmation', () => {
+    const c1 = parseMultilingualComplaint({
+      rawText: 'No chest pain yesterday but I have chest pain now. BP refill.',
+    });
+    expect(c1.symptoms).toContain('chest_pain');
+    expect(evaluateTriageRules(c1).lane).toBe('red_flag');
+    expect(evaluateTriageRules(c1).firedRules.map((r) => r.ruleId)).toContain('RF-CARD-01');
+
+    const c2 = parseMultilingualComplaint({
+      rawText: 'I am pregnant. No bleeding yesterday but bleeding now. Antenatal check.',
+    });
+    expect(c2.symptoms).toContain('vaginal_bleeding');
+    expect(evaluateTriageRules(c2).lane).toBe('red_flag');
+    expect(evaluateTriageRules(c2).firedRules.map((r) => r.ruleId)).toContain('RF-MAT-01');
+  });
+
+  it('enforces the exact <=6-week postpartum window', () => {
+    const within = parseMultilingualComplaint({
+      rawText: 'I gave birth 9 days ago and I have fever and chills',
+    });
+    expect(within.isPostpartum).toBe(true);
+    expect(evaluateTriageRules(within).lane).toBe('red_flag');
+    expect(evaluateTriageRules(within).firedRules.map((r) => r.ruleId)).toContain('RF-MAT-01');
+
+    const outside = parseMultilingualComplaint({
+      rawText: 'I delivered 12 weeks ago. Fever and chills',
+    });
+    expect(outside.isPostpartum).toBe(false);
+    expect(evaluateTriageRules(outside).lane).toBe('malaria_rdt');
+  });
+
+  it('catches poor young-infant feeding and elderly stair falls / head banging', () => {
+    const baby = parseMultilingualComplaint({
+      rawText: 'My 3-week-old baby is sucking poorly, here for immunization',
+    });
+    expect(baby.ageDays).toBe(21);
+    expect(evaluateTriageRules(baby).lane).toBe('red_flag');
+    expect(evaluateTriageRules(baby).firedRules.map((r) => r.ruleId)).toContain('RF-PED-01');
+
+    const elder = parseMultilingualComplaint({
+      rawText: '78 years old. Fell down stairs and banged my head. BP refill',
+    });
+    expect(evaluateTriageRules(elder).lane).toBe('red_flag');
+    expect(evaluateTriageRules(elder).firedRules.map((r) => r.ruleId)).toContain('RF-TRAUMA-01');
+  });
+
+  it('routes past relative symptoms and double-negation ambiguity to Nurse Manual Review', () => {
+    const bro = parseMultilingualComplaint({
+      rawText: 'I am here for BP refill but my brother had chest pain yesterday',
+    });
+    expect(bro.subjectConflict).toBe(true);
+    const dBro = evaluateTriageRules(bro);
+    expect(dBro.lane).toBe('nurse_review');
+    expect(dBro.firedRules.map((r) => r.ruleId)).toContain('FS-SUBJ-01');
+
+    const amb = parseMultilingualComplaint({
+      rawText: 'I cannot say I have no chest pain. BP refill',
+    });
+    expect(amb.ambiguousSymptoms).toContain('chest_pain');
+    const dAmb = evaluateTriageRules(amb);
+    expect(dAmb.lane).toBe('nurse_review');
+    expect(dAmb.firedRules.map((r) => r.ruleId)).toContain('FS-AMBIG-01');
+  });
+
+  it('keeps matchedSpan offsets aligned to rawText even with leading whitespace', () => {
+    const ex = parseMultilingualComplaint({
+      rawText: '   Mo loyun, oju mi n sokunkun, ko si iba',
+    });
+    expect(evaluateTriageRules(ex).lane).toBe('red_flag');
+    for (const sp of ex.matchedSpans ?? []) {
+      expect(ex.rawText.slice(sp.start, sp.end)).toBe(sp.text);
+    }
+  });
 });

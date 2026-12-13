@@ -184,6 +184,23 @@ describe('evaluateTriageRules — safety fallbacks (never enter routine cohorts)
     expect(d.lane).toBe('nurse_review');
     expect(d.firedRules.map((r) => r.ruleId)).toContain('FS-SUBJ-01');
   });
+
+  it('flags out-of-range invalid vitals (temp 99°C, systolic 400) via FS-VITALS-01 instead of silently ignoring them', () => {
+    const d1 = evaluateTriageRules(extraction({ symptoms: ['bp_check', 'medication_refill'], vitals: { tempC: 99 } }));
+    expect(d1.lane).toBe('nurse_review');
+    expect(d1.firedRules.map((r) => r.ruleId)).toContain('FS-VITALS-01');
+
+    const d2 = evaluateTriageRules(extraction({ symptoms: ['bp_check', 'medication_refill'], vitals: { systolicBp: 400 } }));
+    expect(d2.lane).toBe('nurse_review');
+    expect(d2.firedRules.map((r) => r.ruleId)).toContain('FS-VITALS-01');
+
+    // Valid critical diastolic 20 still fires RF-VITALS-01 while flagging invalid systolic 400
+    const d3 = evaluateTriageRules(
+      extraction({ symptoms: ['bp_check', 'medication_refill'], vitals: { systolicBp: 400, diastolicBp: 20 } })
+    );
+    expect(d3.lane).toBe('red_flag');
+    expect(d3.firedRules.map((r) => r.ruleId)).toEqual(expect.arrayContaining(['RF-VITALS-01', 'FS-VITALS-01']));
+  });
 });
 
 describe('evaluateTriageRules — routine cohort assignment', () => {

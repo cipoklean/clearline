@@ -84,13 +84,13 @@ In a FIFO line, each of those patients pays the full solo service time — and a
 1. Clearline never diagnoses. It normalizes complaints and applies explicit, auditable red-flag rules as decision support; a nurse confirms, overrides, or escalates every assignment.
 2. The six clinical rules are deterministic and inspectable — each escalation on the board shows its exact rule ID (e.g. `RF-PED-01`) and plain-English rationale.
 3. Any extraction under 65% confidence — or one with no recognized symptom — routes to the Nurse Manual Review lane, never to a routine batch.
-4. Patients without smartphones are included: check-in prints a paper token slip with a scannable QR to the live pass, the waiting-room TV shows tokens only (no names or complaints), and the batch call maps to a 140-character SMS on a basic phone.
+4. Patients without smartphones are included: check-in prints a paper token slip with a scannable QR to the live pass, the waiting-room TV shows tokens only (no names or complaints), and the batch call maps to a 140-character SMS shown as an on-screen preview (no real SMS is sent in this browser prototype).
 5. Nurse Manual Review and general-consult patients are always told to stay at their desk — only routine batchable cohorts get a fixed "step out" return window locked at check-in.
-6. Local-first: rules, extraction, scheduling, and tab sync run in the browser. A Gemini 2.5 Flash key is an optional Layer-1 booster stored in `sessionStorage` only; typed complaints never leave the kiosk (browser speech recognition may route mic audio through the browser vendor — noted on the mic button).
+6. Local-first: rules, extraction, scheduling, and tab sync run in the browser — the QR live link syncs over `BroadcastChannel`/`localStorage` between tabs on the same browser in this prototype, it is not a remote patient portal. A Gemini 2.5 Flash key is an optional Layer-1 booster stored in `sessionStorage` only; enabling it sends complaint text to Google's Gemini API. Without a key, typed complaints never leave the kiosk (browser speech recognition may route mic audio through the browser vendor — noted on the mic button).
 
 ## Engineering Highlights (Verified)
 
-- `pnpm test`: **59/59** Vitest cases pass across `triageRules`, `multilingualIntake`, `cohortScheduler`.
+- `pnpm test`: **65/65** Vitest cases pass across `triageRules`, `multilingualIntake`, `cohortScheduler`.
 - `pnpm exec tsc --noEmit`: **0** TypeScript errors.
 - `runClinicSimulation(LAGOS_PHC_MORNING_40, 2, 8)` — the same 40-patient Lagos PHC morning, three disciplines compared honestly:
 
@@ -127,7 +127,7 @@ clearline/
    │  ├─ multilingualIntake.ts # 5-language extractor + optional Gemini hook
    │  ├─ cohortScheduler.ts    # FIFO vs Clearline discrete-event simulator
    │  ├─ presets.ts            # 6 voice presets + 40-patient morning stream
-   │  └─ __tests__/            # 48 Vitest cases
+   │  └─ __tests__/            # 65 Vitest cases
    ├─ state/clinicStore.tsx    # shared state, cross-tab sync, chimes
    └─ app/
       ├─ main.tsx, App.tsx, styles.css
@@ -143,7 +143,7 @@ clearline/
 ```bash
 pnpm install
 pnpm dev                  # http://localhost:5173 (landing + app.html)
-pnpm test                 # 48 unit tests
+pnpm test                 # 65 unit tests
 pnpm exec tsc --noEmit    # type check: 0 errors
 pnpm build                # production build -> dist/
 pnpm preview              # serve dist/ locally

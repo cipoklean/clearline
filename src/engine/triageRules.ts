@@ -5,6 +5,7 @@ import {
   IntakeExtraction,
   SymptomCode,
   TriageDecision,
+  VitalSigns,
 } from './types';
 
 export const COHORT_CONFIGS: Record<CohortId, CohortConfig> = {
@@ -111,7 +112,7 @@ export const COHORT_CONFIGS: Record<CohortId, CohortConfig> = {
     sharedIncubationTailMin: 0,
     incubationMin: 0,
     isBatchable: false,
-    description: 'Fail-safe lane for low-confidence, conflicting, or ambiguous intake records.',
+    description: 'Fail-safe lane for unclear, conflicting, or invalid intake records.',
   },
   general_consult: {
     id: 'general_consult',
@@ -179,6 +180,55 @@ const TRAUMA_RED_FLAGS: SymptomCode[] = [
   'high_risk_injury',
 ];
 
+export function validateVitalSigns(vitals?: VitalSigns): string[] {
+  if (!vitals) return [];
+  const errors: string[] = [];
+  if (vitals.tempC != null) {
+    if (!Number.isFinite(vitals.tempC) || vitals.tempC < 25 || vitals.tempC > 45) {
+      errors.push(`Temperature ${vitals.tempC}°C is outside plausible range (25–45°C) — recheck measurement.`);
+    }
+  }
+  if (vitals.systolicBp != null) {
+    if (!Number.isFinite(vitals.systolicBp) || vitals.systolicBp < 30 || vitals.systolicBp > 300) {
+      errors.push(`Top BP ${vitals.systolicBp} mmHg is outside plausible range (30–300) — recheck measurement.`);
+    }
+  }
+  if (vitals.diastolicBp != null) {
+    if (!Number.isFinite(vitals.diastolicBp) || vitals.diastolicBp < 20 || vitals.diastolicBp > 200) {
+      errors.push(`Bottom BP ${vitals.diastolicBp} mmHg is outside plausible range (20–200) — recheck measurement.`);
+    }
+  }
+  if (
+    vitals.systolicBp != null &&
+    vitals.diastolicBp != null &&
+    Number.isFinite(vitals.systolicBp) &&
+    Number.isFinite(vitals.diastolicBp) &&
+    vitals.systolicBp >= 30 &&
+    vitals.systolicBp <= 300 &&
+    vitals.diastolicBp >= 20 &&
+    vitals.diastolicBp <= 200 &&
+    vitals.diastolicBp >= vitals.systolicBp
+  ) {
+    errors.push(`Bottom BP (${vitals.diastolicBp}) cannot be higher than or equal to top BP (${vitals.systolicBp}) — recheck.`);
+  }
+  if (vitals.spo2 != null) {
+    if (!Number.isFinite(vitals.spo2) || vitals.spo2 < 40 || vitals.spo2 > 100) {
+      errors.push(`Oxygen ${vitals.spo2}% is outside plausible range (40–100%) — recheck measurement.`);
+    }
+  }
+  if (vitals.pulseBpm != null) {
+    if (!Number.isFinite(vitals.pulseBpm) || vitals.pulseBpm < 20 || vitals.pulseBpm > 260) {
+      errors.push(`Pulse ${vitals.pulseBpm} bpm is outside plausible range (20–260) — recheck measurement.`);
+    }
+  }
+  if (vitals.respRate != null) {
+    if (!Number.isFinite(vitals.respRate) || vitals.respRate < 4 || vitals.respRate > 120) {
+      errors.push(`Breaths/min ${vitals.respRate} is outside plausible range (4–120) — recheck measurement.`);
+    }
+  }
+  return errors;
+}
+
 function hasAny(symptoms: SymptomCode[], targets: SymptomCode[]): SymptomCode[] {
   const set = new Set(symptoms);
   return targets.filter((t) => set.has(t));
@@ -205,6 +255,8 @@ export function evaluateTriageRules(extraction: IntakeExtraction): TriageDecisio
   const firedRules: FiredRule[] = [];
   const {
     symptoms,
+    ambiguousSymptoms = [],
+    ambiguityNote,
     isPregnant,
     isPostpartum = false,
     pregnancyConflict = false,
@@ -218,6 +270,7 @@ export function evaluateTriageRules(extraction: IntakeExtraction): TriageDecisio
   } = extraction;
 
   const youngInfant = isYoungInfant(ageYears, ageMonths);
+  const invalidVitals = validateVitalSigns(vitals);
 
   // 1. Maternal & Postpartum danger signs (WHO / Nigerian PHC ANC & PNC standing orders)
   if (isPregnant || pregnancyConflict) {
@@ -240,12 +293,12 @@ export function evaluateTriageRules(extraction: IntakeExtraction): TriageDecisio
         ruleId: 'RF-MAT-01',
         category: 'maternal',
         label: 'Postpartum danger sign',
-        reason: `Recent delivery / postpartum patient with ${ppHits.join(', ').replace(/_/g, ' ')}.`,
+        reason: `Recent delivery (<=6 wks) with ${ppHits.join(', ').replace(/_/g, ' ')}.`,
       });
     }
   }
 
-  // 2. Pediatric IMCI & Young-Infant (<2 months) danger signs
+  // 2. Pediatric & Young-Infant (<2 months) danger signs
   if (ageYears !== null && ageYears < 5) {
     const pedHits = hasAny(symptoms, PEDIATRIC_IMCI_DANGER_SIGNS);
     const hasHighFever =
@@ -254,6 +307,8 @@ export function evaluateTriageRules(extraction: IntakeExtraction): TriageDecisio
       youngInfant &&
       vitals?.tempC != null &&
       Number.isFinite(vitals.tempC) &&
+      vitals.tempC >= 25 &&
+      vitals.tempC <= 45 &&
       (vitals.tempC < 35.5 || vitals.tempC >= 37.5);
 
     if (pedHits.length > 0 || hasHighFever || youngInfantTempDanger) {
@@ -273,7 +328,7 @@ export function evaluateTriageRules(extraction: IntakeExtraction): TriageDecisio
       firedRules.push({
         ruleId: 'RF-PED-01',
         category: 'pediatric',
-        label: youngInfant ? 'Young-infant (<2m) danger sign' : 'Pediatric IMCI danger sign',
+        label: youngInfant ? 'Young-infant (<2m) danger sign' : 'Child danger sign',
         reason: `Child age ${formatAgeDisplay(ageYears, ageMonths, ageDays)} with ${reasons.join(', ')}.`,
       });
     }
@@ -396,6 +451,14 @@ export function evaluateTriageRules(extraction: IntakeExtraction): TriageDecisio
           'Multiple people referenced in complaint; verify whether the person with danger signs is present.',
       });
     }
+    if (invalidVitals.length > 0) {
+      firedRules.push({
+        ruleId: 'FS-VITALS-01',
+        category: 'safety-fallback',
+        label: 'Invalid vital entry — recheck',
+        reason: invalidVitals.join(' '),
+      });
+    }
     const cfg = COHORT_CONFIGS.red_flag;
     return {
       lane: 'red_flag',
@@ -403,13 +466,33 @@ export function evaluateTriageRules(extraction: IntakeExtraction): TriageDecisio
       firedRules,
       cohortLabel: cfg.label,
       stationName: cfg.stationName,
-      rationale: `${firedRules.filter((r) => r.ruleId.startsWith('RF-')).length} deterministic red-flag rule(s) triggered. Bypasses routine cohorts for immediate nurse assessment.`,
+      rationale: `${firedRules.filter((r) => r.ruleId.startsWith('RF-')).length} warning rule(s) triggered. Bypasses routine groups for immediate nurse assessment.`,
       requiresNurseConfirmation: true,
     };
   }
 
   // Safety-fallback escalations to Nurse Manual Review (stay at Triage Desk — NEVER step out)
   const fallbackRules: FiredRule[] = [];
+
+  if (invalidVitals.length > 0) {
+    fallbackRules.push({
+      ruleId: 'FS-VITALS-01',
+      category: 'safety-fallback',
+      label: 'Invalid vital reading — recheck',
+      reason: invalidVitals.join(' '),
+    });
+  }
+
+  if (ambiguousSymptoms.length > 0) {
+    fallbackRules.push({
+      ruleId: 'FS-AMBIG-01',
+      category: 'safety-fallback',
+      label: 'Unclear symptom phrasing — nurse check',
+      reason:
+        ambiguityNote ??
+        `Ambiguous or double-negated mention of ${ambiguousSymptoms.join(', ').replace(/_/g, ' ')} — nurse must verify directly.`,
+    });
+  }
 
   if (pregnancyConflict) {
     fallbackRules.push({
@@ -436,7 +519,7 @@ export function evaluateTriageRules(extraction: IntakeExtraction): TriageDecisio
       ruleId: 'FS-BLEED-01',
       category: 'safety-fallback',
       label: 'Active bleeding — nurse assessment',
-      reason: 'Bleeding of unclear origin or severity cannot enter a routine dressing batch without nurse evaluation.',
+      reason: 'Bleeding of unclear origin or severity cannot enter a routine dressing group without nurse evaluation.',
     });
   }
 
@@ -445,7 +528,7 @@ export function evaluateTriageRules(extraction: IntakeExtraction): TriageDecisio
       ruleId: 'FS-DEHYD-01',
       category: 'safety-fallback',
       label: 'Dehydration signs — prompt review',
-      reason: 'Signs of severe dehydration require direct nurse assessment rather than routine batching.',
+      reason: 'Signs of severe dehydration require direct nurse assessment rather than routine grouping.',
     });
   }
 
@@ -457,7 +540,7 @@ export function evaluateTriageRules(extraction: IntakeExtraction): TriageDecisio
       reason:
         symptoms.length === 0
           ? 'No affirmed clinical symptoms extracted; routed to nurse at Triage Desk.'
-          : `Extraction confidence ${(confidence * 100).toFixed(0)}% is below 65% safety threshold.`,
+          : `Match clarity ${(confidence * 100).toFixed(0)}% is below 65% safety threshold.`,
     });
   }
 
@@ -474,7 +557,7 @@ export function evaluateTriageRules(extraction: IntakeExtraction): TriageDecisio
     };
   }
 
-  // Routine deterministic cohort assignment
+  // Routine deterministic group assignment
   const set = new Set(symptoms);
 
   if (set.has('immunization')) {
@@ -485,7 +568,7 @@ export function evaluateTriageRules(extraction: IntakeExtraction): TriageDecisio
       firedRules: [],
       cohortLabel: cfg.label,
       stationName: cfg.stationName,
-      rationale: 'Routine immunization visit batched to protect multi-dose cold-chain vials.',
+      rationale: 'Routine immunization visit grouped to protect multi-dose cold-chain vials.',
       requiresNurseConfirmation: true,
     };
   }
@@ -498,7 +581,7 @@ export function evaluateTriageRules(extraction: IntakeExtraction): TriageDecisio
       firedRules: [],
       cohortLabel: cfg.label,
       stationName: cfg.stationName,
-      rationale: 'Routine antenatal vitals with no maternal danger signs; batched for ANC station.',
+      rationale: 'Routine antenatal vitals with no maternal danger signs; grouped for ANC room.',
       requiresNurseConfirmation: true,
     };
   }
@@ -511,7 +594,7 @@ export function evaluateTriageRules(extraction: IntakeExtraction): TriageDecisio
       firedRules: [],
       cohortLabel: cfg.label,
       stationName: cfg.stationName,
-      rationale: 'Uncomplicated febrile presentation suitable for parallel Malaria RDT batch.',
+      rationale: 'Uncomplicated febrile presentation suitable for parallel Malaria test group.',
       requiresNurseConfirmation: true,
     };
   }
@@ -524,7 +607,7 @@ export function evaluateTriageRules(extraction: IntakeExtraction): TriageDecisio
       firedRules: [],
       cohortLabel: cfg.label,
       stationName: cfg.stationName,
-      rationale: 'Routine BP/glucose check or chronic medication refill batched at Refill Window.',
+      rationale: 'Routine BP/glucose check or chronic medication refill grouped at Refill Window.',
       requiresNurseConfirmation: true,
     };
   }
@@ -537,7 +620,7 @@ export function evaluateTriageRules(extraction: IntakeExtraction): TriageDecisio
       firedRules: [],
       cohortLabel: cfg.label,
       stationName: cfg.stationName,
-      rationale: 'Routine follow-up dressing grouped on a shared sterile trolley.',
+      rationale: 'Routine follow-up dressing grouped on a shared sterile tray.',
       requiresNurseConfirmation: true,
     };
   }
@@ -549,7 +632,7 @@ export function evaluateTriageRules(extraction: IntakeExtraction): TriageDecisio
     firedRules: [],
     cohortLabel: cfg.label,
     stationName: cfg.stationName,
-    rationale: 'Non-urgent complaint outside standard batch protocols; queued for individual consult.',
+    rationale: 'Non-urgent complaint outside standard group protocols; queued for individual consult.',
     requiresNurseConfirmation: true,
   };
 }

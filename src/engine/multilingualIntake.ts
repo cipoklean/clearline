@@ -6,6 +6,7 @@ import {
   SymptomCode,
   VitalSigns,
 } from './types';
+import { validateVitalSigns } from './triageRules';
 
 interface PhraseRule {
   symptom: SymptomCode;
@@ -51,9 +52,9 @@ function normalizeWithMap(raw: string): NormText {
 }
 
 function mapSpan(nt: NormText, normStart: number, normEnd: number, raw: string): { start: number; end: number } {
+  if (nt.starts.length === 0) return { start: 0, end: 0 };
   const safeStart = Math.max(0, Math.min(normStart, nt.starts.length - 1));
   const safeEndIdx = Math.max(safeStart, Math.min(normEnd - 1, nt.ends.length - 1));
-  if (nt.starts.length === 0) return { start: 0, end: 0 };
   return {
     start: nt.starts[safeStart],
     end: Math.min(raw.length, nt.ends[safeEndIdx]),
@@ -170,6 +171,11 @@ const PHRASE_RULES: PhraseRule[] = [
     symptom: 'unable_to_feed_drink',
     patterns: [
       /\b(no|never|cannot|can't|won't|refus\w*)\s+(dey\s+)?(eat|chop|drink|suck|breastfeed|feed)\b/,
+      /\bsuck(s|ing)?\s+poorly\b/,
+      /\bfeed(s|ing)?\s+poorly\b/,
+      /\bpoor(ly)?\s+(suck(ing)?|feed(ing)?|breastfeed(ing)?)\b/,
+      /\bweak\s+suck(ing)?\b/,
+      /\b(not|no\s+dey)\s+(suck(ing)?|feed(ing)?|breastfeed(ing)?)\s+well\b/,
       /\bvomit(s|ing|ed)?\s+everything\b/,
       /\bdey\s+vomit\s+everything\b/,
       /\bthrow(s|ing)?\s+up\s+everything\b/,
@@ -178,7 +184,7 @@ const PHRASE_RULES: PhraseRule[] = [
       /\bbaya\s+cin\s+abinci\b/,
       /\banaghi\s+eri\s+nri\b/,
     ],
-    summaryLabel: 'unable to eat or drink / vomiting everything',
+    summaryLabel: 'unable to eat/drink or poor infant feeding',
     inherentNegation: true,
     ruleHint: 'RF-PED-01',
     isDanger: true,
@@ -343,16 +349,16 @@ const PHRASE_RULES: PhraseRule[] = [
   {
     symptom: 'high_risk_injury',
     patterns: [
-      /\bhead\s+injury\b/,
-      /\bhit\s+(his|her|my|their)\s+head\b/,
+      /\bhead\s+(injury|trauma)\b/,
+      /\b(hit|bang(ed)?|knock(ed)?|struck|slam(med)?)\s+(his|her|my|their|the)?\s*head\b/,
       /\b(road|motor|car|okada)\s+accident\b/,
-      /\bfell\s+from\s+(height|roof|tree|stairs)\b/,
+      /\bfell\s+(?:down|from)\s+(?:the\s+)?(height|roof|tree|stairs|steps|ladder|balcony)\b/,
       /\bstab(bed|bing)?\b/,
       /\bgunshot\b/,
       /\bfracture\b/,
       /\bbroken\s+bone\b/,
     ],
-    summaryLabel: 'high-risk trauma / injury',
+    summaryLabel: 'high-risk trauma / head injury',
     ruleHint: 'RF-TRAUMA-01',
     isDanger: true,
   },
@@ -507,18 +513,6 @@ const PREGNANCY_PATTERNS = [
   /\bdi\s+ime\b/,
 ];
 
-const POSTPARTUM_PATTERNS = [
-  /\bpostpartum\b/,
-  /\bpost-partum\b/,
-  /\bjust\s+(gave\s+birth|delivered|born\s+(a\s+)?baby)\b/,
-  /\bafter\s+(delivery|childbirth|giving\s+birth)\b/,
-  /\bdelivered\s+(\d+\s+(day|days|week|weeks)|yesterday|last\s+week)\b/,
-  /\bnew\s+mother\b/,
-  /\bbimo\s+tuntun\b/,
-  /\bbayan\s+haihuwa\b/,
-  /\bmgbe\s+m\s+muru\s+nwa\b/,
-];
-
 // Subsumption: when a stronger specific symptom matches overlapping text,
 // drop the weaker parent code so confidence is never double-counted.
 const SUBSUMED_BY: Partial<Record<SymptomCode, SymptomCode[]>> = {
@@ -530,24 +524,47 @@ const SUBSUMED_BY: Partial<Record<SymptomCode, SymptomCode[]>> = {
 const NEGATION_RE =
   /\b(?:no|not|without|denies|denied|deny|zero|none|absent|never\s+had|free\s+of|has\s+no|have\s+no|had\s+no|is\s+no|are\s+no|no\s+get|no\s+be|no\s+bi|ko\s+si|babu|enweghi)\b/g;
 
-function findNegationBefore(norm: string, matchStart: number): number | null {
-  // Walk back to clause boundary (punctuation or contrast conjunction)
-  let clauseStart = 0;
-  for (let i = matchStart - 1; i >= 0; i--) {
+// Double-negation / hedging cues that make a symptom assertion ambiguous (must go to nurse review!)
+const AMBIGUOUS_HEDGE_RE =
+  /\b(?:cannot\s+say|can't\s+say|couldn't\s+say|not\s+sure\s+(?:if|whether|that)?|hard\s+to\s+say|not\s+certain|don't\s+know\s+(?:if|whether)|might\s+not\s+have\s+no)\b/;
+
+function getClauseBounds(norm: string, pos: number): { start: number; end: number } {
+  let start = 0;
+  for (let i = pos - 1; i >= 0; i--) {
     const ch = norm[i];
     if (ch === '.' || ch === ',' || ch === ';' || ch === '!' || ch === '?' || ch === '\n' || ch === ':') {
-      clauseStart = i + 1;
+      start = i + 1;
       break;
     }
   }
-  let prefix = norm.slice(clauseStart, matchStart);
-  const contrastMatch = prefix.match(/.*\b(?:but|however|except|yet|though|instead)\b/i);
+  const before = norm.slice(start, pos);
+  const contrastMatch = before.match(/.*\b(?:but|however|except|yet|though|instead)\b/i);
   if (contrastMatch) {
-    clauseStart += contrastMatch[0].length;
-    prefix = norm.slice(clauseStart, matchStart);
+    start += contrastMatch[0].length;
   }
-  // Keep negation scope local within 36 chars so distant clauses don't cross-negate
-  const windowOffset = Math.max(0, prefix.length - 36);
+
+  let end = norm.length;
+  for (let i = pos; i < norm.length; i++) {
+    const ch = norm[i];
+    if (ch === '.' || ch === ',' || ch === ';' || ch === '!' || ch === '?' || ch === '\n' || ch === ':') {
+      end = i;
+      break;
+    }
+  }
+  const after = norm.slice(pos, end);
+  const afterContrast = after.match(/\b(?:but|however|except|yet|though|instead)\b/i);
+  if (afterContrast && afterContrast.index !== undefined) {
+    end = pos + afterContrast.index;
+  }
+  return { start, end };
+}
+
+function findNegationBefore(norm: string, matchStart: number): { negStart: number | null; ambiguous: boolean } {
+  const { start: clauseStart } = getClauseBounds(norm, matchStart);
+  const prefix = norm.slice(clauseStart, matchStart);
+
+  // Keep negation scope local within 40 chars inside the same clause
+  const windowOffset = Math.max(0, prefix.length - 40);
   const windowText = prefix.slice(windowOffset);
   const absBase = clauseStart + windowOffset;
 
@@ -559,27 +576,75 @@ function findNegationBefore(norm: string, matchStart: number): number | null {
     lastNegStart = absBase + m.index;
     lastNegEnd = absBase + m.index + m[0].length;
   }
-  if (lastNegStart === null) return null;
+  if (lastNegStart === null) return { negStart: null, ambiguous: false };
 
   // Check if an explicit positive verb intervened between negation and the matched symptom
   const between = norm.slice(lastNegEnd, matchStart);
   if (/\b(and\s+(i|he|she|my|we)\s+(have|has|get|feel|came)|only\s+have|just\s+have|got)\b/.test(between)) {
-    return null;
+    return { negStart: null, ambiguous: false };
   }
-  return lastNegStart;
+
+  // Check for double-negation or hedging earlier in the same clause (e.g. "I cannot say I have no chest pain")
+  const beforeNeg = norm.slice(clauseStart, lastNegStart);
+  if (AMBIGUOUS_HEDGE_RE.test(beforeNeg)) {
+    return { negStart: clauseStart + (beforeNeg.search(/\S/) >= 0 ? beforeNeg.search(/\S/) : 0), ambiguous: true };
+  }
+
+  return { negStart: lastNegStart, ambiguous: false };
 }
 
 function findNegationAfter(norm: string, matchEnd: number): boolean {
-  let clauseEnd = norm.length;
-  for (let i = matchEnd; i < norm.length; i++) {
-    const ch = norm[i];
-    if (ch === '.' || ch === ',' || ch === ';' || ch === '!' || ch === '?' || ch === '\n') {
-      clauseEnd = i;
-      break;
-    }
-  }
+  const { end: clauseEnd } = getClauseBounds(norm, matchEnd);
   const suffix = norm.slice(matchEnd, Math.min(clauseEnd, matchEnd + 24));
   return /^\s+(is\s+absent|has\s+stopped|stopped\s+completely|denied)\b/.test(suffix);
+}
+
+// Enforce the clinical <= 6 week (<= 42 day) postpartum window accurately.
+function detectPostpartum(norm: string): { isPostpartum: boolean; span?: { start: number; end: number } } {
+  const timedRe =
+    /\b(?:gave\s+birth|delivered|had\s+(?:a|my)\s+baby|born\s+(?:a|my)\s+baby|childbirth|delivery)\s+(\d{1,3})\s*(day|days|week|weeks|wk|wks|month|months)\b(?:\s+ago)?/;
+  const timed = timedRe.exec(norm);
+  if (timed && timed.index !== undefined) {
+    const neg = findNegationBefore(norm, timed.index);
+    if (neg.negStart === null) {
+      const qty = Number(timed[1]);
+      const unit = timed[2];
+      const withinSixWeeks =
+        unit.startsWith('day')
+          ? qty <= 42
+          : unit.startsWith('w')
+            ? qty <= 6
+            : qty <= 1;
+      if (withinSixWeeks) {
+        return { isPostpartum: true, span: { start: timed.index, end: timed.index + timed[0].length } };
+      }
+      // Explicitly stated delivery outside 6-week postpartum window -> NOT postpartum
+      return { isPostpartum: false };
+    }
+  }
+
+  const recentPatterns = [
+    /\bpostpartum\b/,
+    /\bpost-partum\b/,
+    /\bjust\s+(?:gave\s+birth|delivered|had\s+(?:a|my)\s+baby|born\s+(?:a\s+)?baby)\b/,
+    /\bafter\s+(?:delivery|childbirth|giving\s+birth)\b/,
+    /\b(?:delivered|gave\s+birth)\s+(?:yesterday|last\s+week|this\s+week)\b/,
+    /\bnew\s+mother\b/,
+    /\bbimo\s+tuntun\b/,
+    /\bbayan\s+haihuwa\b/,
+    /\bmgbe\s+m\s+muru\s+nwa\b/,
+  ];
+
+  for (const p of recentPatterns) {
+    const m = p.exec(norm);
+    if (m && m.index !== undefined) {
+      const neg = findNegationBefore(norm, m.index);
+      if (neg.negStart === null) {
+        return { isPostpartum: true, span: { start: m.index, end: m.index + m[0].length } };
+      }
+    }
+  }
+  return { isPostpartum: false };
 }
 
 interface ParsedAge {
@@ -590,7 +655,6 @@ interface ParsedAge {
 }
 
 function extractAge(norm: string): ParsedAge {
-  // Days old (e.g. "14-day-old", "10 days old")
   const dayMatch = norm.match(/\b(\d{1,2})[\s-]*(?:day|days)(?:[\s-]*old)?\b/);
   if (dayMatch && /old|newborn|baby|infant|neonate|pikin|born/.test(norm)) {
     const days = Number(dayMatch[1]);
@@ -604,7 +668,6 @@ function extractAge(norm: string): ParsedAge {
     }
   }
 
-  // Weeks old (e.g. "3-week-old", "6 weeks old")
   const weekMatch = norm.match(/\b(\d{1,2})[\s-]*(?:week|weeks|wk|wks)(?:[\s-]*old)?\b/);
   if (weekMatch && /old|newborn|baby|infant|neonate|pikin|born|vaccine|immuniz/.test(norm)) {
     const weeks = Number(weekMatch[1]);
@@ -619,7 +682,6 @@ function extractAge(norm: string): ParsedAge {
     }
   }
 
-  // Months (including hyphenated "6-month-old")
   const monthMatch = norm.match(/\b(\d{1,2})[\s-]*(?:month|months|mo|mth|mths)(?:[\s-]*old)?\b/);
   if (monthMatch) {
     const months = Number(monthMatch[1]);
@@ -633,7 +695,6 @@ function extractAge(norm: string): ParsedAge {
     }
   }
 
-  // Years (including hyphenated "5-year-old")
   const yearMatch = norm.match(/\b(\d{1,3})[\s-]*(?:year|years|yr|yrs|odun|shekara|afo)(?:[\s-]*old)?\b/);
   if (yearMatch) {
     const yrs = Number(yearMatch[1]);
@@ -647,7 +708,6 @@ function extractAge(norm: string): ParsedAge {
     }
   }
 
-  // Newborn / neonate (<2 months per WHO young-infant definition — NOT 0.5 years!)
   const newbornMatch = norm.match(/\b(?:newborn|neonate|just\s+born)\b/);
   if (newbornMatch) {
     return {
@@ -659,7 +719,7 @@ function extractAge(norm: string): ParsedAge {
   }
 
   const infantMatch = norm.match(/\b(?:infant|baby)\b/);
-  if (infantMatch && !/\b(?:carrying\s+(?:a\s+)?baby|check\s+(?:my\s+)?baby|baby\s+(?:no|not)\s+(?:dey\s+)?(?:kick|mov))\b/.test(norm)) {
+  if (infantMatch && !/\b(?:carrying\s+(?:a\s+)?baby|check\s+(?:my\s+)?baby|had\s+(?:a|my)\s+baby|baby\s+(?:no|not)\s+(?:dey\s+)?(?:kick|mov))\b/.test(norm)) {
     return {
       ageDays: null,
       ageMonths: 6,
@@ -691,17 +751,40 @@ function extractDurationHours(norm: string): number | null {
   return null;
 }
 
-function detectSubjectSwitch(norm: string): { conflict: boolean; relative?: string; span?: { start: number; end: number } } {
-  const relMatch = norm.match(/\bmy\s+(mother|mama|mum|mom|father|papa|dad|husband|wife|brother|sister|uncle|aunt|friend)\b/);
-  if (!relMatch) return { conflict: false };
-  const selfCareMatch = norm.match(
-    /\b(?:i\s+(?:came|am\s+here|want|need)\s+(?:for\s+)?my\b|for\s+my\s+(?:own\s+)?(?:refill|bp|checkup|malaria|test|vitals|medicine|drugs?)|my\s+own\s+(?:refill|bp|checkup))\b/
-  );
-  if (!selfCareMatch) return { conflict: false };
+const RELATIVE_RE =
+  /\bmy\s+(mother|mama|mum|mom|father|papa|dad|husband|wife|brother|sister|uncle|aunt|friend|neighbor|neighbour)\b/;
+
+interface SubjectInfo {
+  conflict: boolean;
+  relative?: string;
+  relativeClause?: { start: number; end: number };
+  relativeIsPastOnly: boolean;
+  span?: { start: number; end: number };
+}
+
+function detectSubjectSwitch(norm: string): SubjectInfo {
+  const relMatch = RELATIVE_RE.exec(norm);
+  if (!relMatch || relMatch.index === undefined) {
+    return { conflict: false, relativeIsPastOnly: false };
+  }
+  const selfCareRe =
+    /\b(?:i\s+(?:came|am\s+here|'m\s+here|want|need)\s+(?:for|to\s+(?:get|check|collect))\b|for\s+my\s+(?:own\s+)?(?:refill|bp|checkup|malaria|test|vitals|medicine|drugs?)|my\s+own\s+(?:refill|bp|checkup))\b/;
+  const selfCareMatch = selfCareRe.exec(norm);
+  if (!selfCareMatch || selfCareMatch.index === undefined) {
+    return { conflict: false, relativeIsPastOnly: false };
+  }
+
+  const relClause = getClauseBounds(norm, relMatch.index);
+  const relClauseText = norm.slice(relClause.start, relClause.end);
+  const relativeIsPastOnly = /\b(?:had|was|yesterday|last\s+week|last\s+month|ago)\b/.test(relClauseText) &&
+    !/\b(?:now|today|currently|is\s+having|right\s+now)\b/.test(relClauseText);
+
   return {
     conflict: true,
     relative: relMatch[1],
-    span: { start: selfCareMatch.index!, end: selfCareMatch.index! + selfCareMatch[0].length },
+    relativeClause: relClause,
+    relativeIsPastOnly,
+    span: { start: relMatch.index, end: relMatch.index + relMatch[0].length },
   };
 }
 
@@ -710,9 +793,9 @@ export function detectLanguage(text: string, fallback: SupportedLanguage = 'en')
   const scores: Record<SupportedLanguage, number> = { en: 0, pcm: 0, yo: 0, ha: 0, ig: 0 };
 
   const pcmHits = norm.match(/\b(dey|pikin|abeg|comot|belle|don|wahala|well well|chop)\b/g);
-  const yoHits = norm.match(/\b(aboyun|ori n fo|oogun|eje n jade|ko le jeun|iba|ajesara|sokunkun|kaaro)\b/g);
-  const haHits = norm.match(/\b(zazzabi|ciwon|jini|yaro|magani|hawan jini|awo|mai ciki|allurar|numfashi|kwana)\b/g);
-  const igHits = norm.match(/\b(ogwu|obara|ahu oku|di ime|anya|anaghi eri|isi na-awa|ututu|agwula)\b/g);
+  const yoHits = norm.match(/\b(aboyun|loyun|ori n fo|oogun|eje n jade|ko le jeun|ko si|iba|ajesara|sokunkun|kaaro)\b/g);
+  const haHits = norm.match(/\b(zazzabi|ciwon|jini|yaro|magani|hawan jini|awo|mai ciki|allurar|numfashi|kwana|haihuwa|ina da)\b/g);
+  const igHits = norm.match(/\b(ogwu|obara|ahu oku|di ime|anya|anaghi eri|isi na-awa|ututu|agwula|obi na-egbu|mana)\b/g);
 
   if (pcmHits) scores.pcm = pcmHits.length;
   if (yoHits) scores.yo = yoHits.length;
@@ -760,47 +843,79 @@ export function parseMultilingualComplaint(params: {
   const nt = normalizeWithMap(cleaned);
   const { norm } = nt;
   const language = detectLanguage(cleaned, languageHint);
+  const invalidVitals = validateVitalSigns(vitals);
 
   interface RawMatch {
     rule: PhraseRule;
     normStart: number;
     normEnd: number;
-    negated: boolean;
+    status: 'affirmed' | 'negated' | 'ambiguous';
     negStart: number | null;
   }
 
   const rawMatches: RawMatch[] = [];
 
+  // Scan ALL occurrences of every pattern per rule so an earlier denial ("no chest pain yesterday")
+  // NEVER hides a later affirmation ("but I have chest pain now").
   for (const rule of PHRASE_RULES) {
+    const ruleHits: RawMatch[] = [];
     for (const pattern of rule.patterns) {
-      const m = pattern.exec(norm);
-      if (m && m.index !== undefined) {
+      const globalRe = new RegExp(pattern.source, pattern.flags.includes('g') ? pattern.flags : `${pattern.flags}g`);
+      let m: RegExpExecArray | null;
+      while ((m = globalRe.exec(norm)) !== null) {
+        if (m[0].length === 0) {
+          globalRe.lastIndex += 1;
+          continue;
+        }
         const mStart = m.index;
         const mEnd = m.index + m[0].length;
-        let negated = false;
+        // Skip duplicate overlap already caught by a more specific pattern on the same rule
+        if (ruleHits.some((h) => mStart < h.normEnd && mEnd > h.normStart)) {
+          continue;
+        }
+
+        let status: 'affirmed' | 'negated' | 'ambiguous' = 'affirmed';
         let negStart: number | null = null;
 
         if (!rule.inherentNegation) {
-          negStart = findNegationBefore(norm, mStart);
-          if (negStart !== null || findNegationAfter(norm, mEnd)) {
-            negated = true;
+          const neg = findNegationBefore(norm, mStart);
+          if (neg.ambiguous) {
+            status = 'ambiguous';
+            negStart = neg.negStart;
+          } else if (neg.negStart !== null || findNegationAfter(norm, mEnd)) {
+            status = 'negated';
+            negStart = neg.negStart;
           }
         }
 
-        rawMatches.push({ rule, normStart: mStart, normEnd: mEnd, negated, negStart });
-        break;
+        ruleHits.push({ rule, normStart: mStart, normEnd: mEnd, status, negStart });
       }
     }
+    rawMatches.push(...ruleHits);
   }
 
-  // Detect pregnancy and postpartum signals in text (respecting negation like "not pregnant")
+  // Subject switching check (e.g. "I am here for BP refill but my brother had chest pain yesterday")
+  const subj = detectSubjectSwitch(norm);
+  const subjectConflict = subj.conflict;
+  const subjectNote = subjectConflict
+    ? `Complaint mentions both ${subj.relative} and the speaker — nurse must confirm whom is being checked in.`
+    : undefined;
+
+  // If a symptom occurs ONLY inside a past-tense relative-only clause while the speaker came for themselves,
+  // quarantine it from being attributed directly to the speaker (subjectConflict still routes to Nurse Manual Review).
+  const isInPastRelativeClause = (m: RawMatch): boolean => {
+    if (!subj.conflict || !subj.relativeIsPastOnly || !subj.relativeClause) return false;
+    return m.normStart >= subj.relativeClause.start && m.normEnd <= subj.relativeClause.end;
+  };
+
+  // Detect pregnancy and <=6-week postpartum signals in text
   let textSaysPregnant = false;
   let pregSpan: { start: number; end: number } | null = null;
   for (const p of PREGNANCY_PATTERNS) {
     const m = p.exec(norm);
     if (m && m.index !== undefined) {
       const neg = findNegationBefore(norm, m.index);
-      if (neg === null) {
+      if (neg.negStart === null) {
         textSaysPregnant = true;
         pregSpan = { start: m.index, end: m.index + m[0].length };
         break;
@@ -808,29 +923,19 @@ export function parseMultilingualComplaint(params: {
     }
   }
 
-  let textSaysPostpartum = false;
-  let ppSpan: { start: number; end: number } | null = null;
-  for (const p of POSTPARTUM_PATTERNS) {
-    const m = p.exec(norm);
-    if (m && m.index !== undefined) {
-      const neg = findNegationBefore(norm, m.index);
-      if (neg === null) {
-        textSaysPostpartum = true;
-        ppSpan = { start: m.index, end: m.index + m[0].length };
-        break;
-      }
-    }
-  }
-
+  const ppDetected = detectPostpartum(norm);
   const pregnancyStatus = resolvePregnancyStatus(pregnantOverride);
   const pregnancyConflict = pregnancyStatus === 'no' && textSaysPregnant;
   const isPregnant =
     pregnancyStatus === 'yes' ? true : pregnancyStatus === 'no' ? false : textSaysPregnant;
-  const isPostpartum = Boolean(postpartumOverride || textSaysPostpartum);
+  const isPostpartum = Boolean(postpartumOverride || ppDetected.isPostpartum);
 
-  // Separate affirmed vs negated matches and deduplicate subsumed parent symptoms
-  const affirmedMatches = rawMatches.filter((m) => !m.negated);
-  const negatedMatches = rawMatches.filter((m) => m.negated);
+  // Separate affirmed, ambiguous, and negated matches.
+  // Any affirmed occurrence of a symptom overrides an earlier denial of that same symptom!
+  const affirmedMatches = rawMatches.filter((m) => m.status === 'affirmed' && !isInPastRelativeClause(m));
+  const ambiguousMatches = rawMatches.filter((m) => m.status === 'ambiguous');
+  const negatedMatches = rawMatches.filter((m) => m.status === 'negated');
+  const quarantinedRelativeMatches = rawMatches.filter((m) => m.status === 'affirmed' && isInPastRelativeClause(m));
 
   const affirmedSet = new Set(affirmedMatches.map((m) => m.rule.symptom));
   const filteredAffirmed = affirmedMatches.filter((m) => {
@@ -839,8 +944,6 @@ export function parseMultilingualComplaint(params: {
     return !subsumers.some((parent) => affirmedSet.has(parent));
   });
 
-  // Normalize bleeding when not pregnant & not postpartum:
-  // NEVER convert active bleeding of unclear origin to routine wound_dressing!
   const matchedSymptoms: SymptomCode[] = [];
   const matchedPhrases: string[] = [];
   const summaryParts: string[] = [];
@@ -888,10 +991,44 @@ export function parseMultilingualComplaint(params: {
     });
   }
 
+  const ambiguousSymptoms: SymptomCode[] = [];
+  for (const m of ambiguousMatches) {
+    if (!affirmedSet.has(m.rule.symptom) && !ambiguousSymptoms.includes(m.rule.symptom)) {
+      ambiguousSymptoms.push(m.rule.symptom);
+    }
+    const spanStart = m.negStart !== null ? m.negStart : m.normStart;
+    const orig = mapSpan(nt, spanStart, m.normEnd, cleaned);
+    matchedSpans.push({
+      start: orig.start,
+      end: orig.end,
+      text: cleaned.slice(orig.start, orig.end),
+      symptom: m.rule.symptom,
+      kind: 'conflict',
+      label: `unclear phrasing for ${m.rule.summaryLabel} — nurse check`,
+      ruleHint: 'FS-AMBIG-01',
+    });
+  }
+
+  for (const m of quarantinedRelativeMatches) {
+    const orig = mapSpan(nt, m.normStart, m.normEnd, cleaned);
+    matchedSpans.push({
+      start: orig.start,
+      end: orig.end,
+      text: cleaned.slice(orig.start, orig.end),
+      symptom: m.rule.symptom,
+      kind: 'conflict',
+      label: `attributed to ${subj.relative} (past) — verify who needs care`,
+      ruleHint: 'FS-SUBJ-01',
+    });
+  }
+
   const negatedSymptoms: SymptomCode[] = [];
   for (const m of negatedMatches) {
-    if (!negatedSymptoms.includes(m.rule.symptom)) {
-      negatedSymptoms.push(m.rule.symptom);
+    // Only record in negatedSymptoms if the symptom was NOT also affirmed elsewhere in the note
+    if (!affirmedSet.has(m.rule.symptom) && !ambiguousSymptoms.includes(m.rule.symptom)) {
+      if (!negatedSymptoms.includes(m.rule.symptom)) {
+        negatedSymptoms.push(m.rule.symptom);
+      }
     }
     const spanStart = m.negStart !== null ? m.negStart : m.normStart;
     const orig = mapSpan(nt, spanStart, m.normEnd, cleaned);
@@ -917,24 +1054,18 @@ export function parseMultilingualComplaint(params: {
     });
   }
 
-  if (ppSpan) {
-    const orig = mapSpan(nt, ppSpan.start, ppSpan.end, cleaned);
+  if (ppDetected.span) {
+    const orig = mapSpan(nt, ppDetected.span.start, ppDetected.span.end, cleaned);
     matchedSpans.push({
       start: orig.start,
       end: orig.end,
       text: cleaned.slice(orig.start, orig.end),
       kind: 'context',
-      label: 'postpartum / recent delivery',
+      label: 'recent delivery (<=6 wks)',
       ruleHint: 'RF-MAT-01',
     });
   }
 
-  // Subject switching check (e.g. "My mother is 60 years old, she get chest pain. I came for my refill")
-  const subj = detectSubjectSwitch(norm);
-  const subjectConflict = subj.conflict;
-  const subjectNote = subjectConflict
-    ? `Complaint mentions both ${subj.relative} and the speaker — nurse must confirm whom is being checked in.`
-    : undefined;
   if (subj.span) {
     const orig = mapSpan(nt, subj.span.start, subj.span.end, cleaned);
     matchedSpans.push({
@@ -942,7 +1073,7 @@ export function parseMultilingualComplaint(params: {
       end: orig.end,
       text: cleaned.slice(orig.start, orig.end),
       kind: 'conflict',
-      label: 'subject change — verify patient',
+      label: 'different person referenced — verify patient',
       ruleHint: 'FS-SUBJ-01',
     });
   }
@@ -960,7 +1091,6 @@ export function parseMultilingualComplaint(params: {
     ageYears = ageOverride;
     ageMonths = ageOverride < 3 ? Number((ageOverride * 12).toFixed(1)) : null;
   } else if (!subjectConflict) {
-    // Only auto-bind extracted age when complaint refers to a single patient subject
     ageYears = parsedAge.ageYears;
     ageMonths = parsedAge.ageMonths;
     ageDays = parsedAge.ageDays;
@@ -971,7 +1101,7 @@ export function parseMultilingualComplaint(params: {
         end: orig.end,
         text: cleaned.slice(orig.start, orig.end),
         kind: 'context',
-        label: ageMonths !== null && ageMonths < 24 ? `age ${ageMonths}mo` : `age ${ageYears}y`,
+        label: ageDays !== null && ageDays < 60 ? `age ${ageDays}d` : ageMonths !== null && ageMonths < 24 ? `age ${ageMonths}mo` : `age ${ageYears}y`,
         ruleHint: ageYears !== null && ageYears < 5 ? 'RF-PED-01' : undefined,
       });
     }
@@ -980,7 +1110,7 @@ export function parseMultilingualComplaint(params: {
   const uniqueSymptoms = Array.from(new Set(matchedSymptoms));
   const durationHours = extractDurationHours(norm);
 
-  // Deduplicate overlapping matchedSpans (keep highest priority: danger > conflict > negated > routine > context)
+  // Deduplicate overlapping spans (priority: danger > conflict > negated > routine > context)
   const kindRank: Record<MatchedSpan['kind'], number> = {
     danger: 5,
     conflict: 4,
@@ -1005,7 +1135,6 @@ export function parseMultilingualComplaint(params: {
     nonOverlappingSpans.push(sp);
   }
 
-  // Distinct non-overlapping symptom count prevents inflating confidence from duplicate matches
   const distinctAffirmedSignals = nonOverlappingSpans.filter(
     (s) => s.kind === 'danger' || s.kind === 'routine'
   ).length;
@@ -1022,11 +1151,14 @@ export function parseMultilingualComplaint(params: {
   if (/\b(unclear|not\s+sure|just\s+tired|somehow|hmm|don't\s+know)\b/.test(norm) && uniqueSymptoms.length === 0) {
     confidence = 0.42;
   }
+  if (ambiguousSymptoms.length > 0 || invalidVitals.length > 0) {
+    confidence = Math.min(confidence, 0.58);
+  }
 
   const contextTags: string[] = [];
   if (isPregnant) contextTags.push('pregnant');
   if (pregnancyConflict) contextTags.push('pregnancy conflict');
-  if (isPostpartum) contextTags.push('postpartum');
+  if (isPostpartum) contextTags.push('postpartum <=6w');
   if (ageDays !== null && ageDays < 60) contextTags.push(`age ${ageDays}d`);
   else if (ageMonths !== null && ageMonths < 24) contextTags.push(`age ${ageMonths}mo`);
   else if (ageYears !== null) contextTags.push(`age ${ageYears}y`);
@@ -1044,6 +1176,11 @@ export function parseMultilingualComplaint(params: {
         ? `Only denied symptoms extracted${deniedSuffix} — requires nurse triage verification.`
         : 'Unclassified complaint — requires nurse triage verification.';
 
+  const ambiguityNote =
+    ambiguousSymptoms.length > 0
+      ? `Ambiguous phrasing around ${ambiguousSymptoms.map((s) => s.replace(/_/g, ' ')).join(', ')} — nurse should verify directly.`
+      : undefined;
+
   return {
     rawText: cleaned,
     language,
@@ -1060,6 +1197,9 @@ export function parseMultilingualComplaint(params: {
     subjectNote,
     symptoms: uniqueSymptoms,
     negatedSymptoms,
+    ambiguousSymptoms,
+    ambiguityNote,
+    invalidVitals,
     durationHours,
     vitals,
     confidence,
@@ -1093,7 +1233,7 @@ export async function extractWithOptionalGemini(params: {
       'You are a clinical intake normalizer for a Nigerian Primary Healthcare Centre (PHC).',
       'Do NOT diagnose. Extract ONLY affirmed (non-negated) structured intake facts as strict JSON.',
       `Allowed symptom codes: [${allowedSymptoms}]`,
-      'Never include symptoms that the patient explicitly denied (e.g. "no fever", "no bleeding", "no chest pain").',
+      'Never include symptoms that the patient explicitly denied.',
       'Return JSON with keys: language ("en"|"pcm"|"yo"|"ha"|"ig"), englishSummary (short plain English), ageYears (number|null), isPregnant (boolean), isPostpartum (boolean), symptoms (array of allowed codes), durationHours (number|null), confidence (0..1).',
       `Complaint: "${params.rawText.replace(/"/g, '\\"')}"`,
     ].join('\n');
@@ -1114,7 +1254,7 @@ export async function extractWithOptionalGemini(params: {
     if (!res.ok) {
       return {
         ...local,
-        extractionWarning: `Gemini API returned HTTP ${res.status}; using deterministic local extraction.`,
+        extractionWarning: `Gemini API returned HTTP ${res.status}; using built-in extraction.`,
       };
     }
     const data = await res.json();
@@ -1130,7 +1270,6 @@ export async function extractWithOptionalGemini(params: {
         )
       : [];
 
-    // Union local deterministic catches with validated LLM extraction so a missed LLM symptom never drops a danger sign
     const mergedSymptoms = Array.from(new Set([...local.symptoms, ...llmSymptoms]));
     const parsedAgeYears =
       typeof parsed.ageYears === 'number' && Number.isFinite(parsed.ageYears) && parsed.ageYears >= 0 && parsed.ageYears <= 120
@@ -1177,7 +1316,7 @@ export async function extractWithOptionalGemini(params: {
     }
     return {
       ...local,
-      extractionWarning: 'Gemini request failed; using deterministic local extraction.',
+      extractionWarning: 'Gemini request failed; using built-in extraction.',
     };
   }
 }

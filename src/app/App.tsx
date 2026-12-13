@@ -130,7 +130,7 @@ export default function App() {
         )}
         <div className="topbar__right">
           {patientLinkMode ? (
-            <a className="tab" href="app.html">Staff Board</a>
+            <span className="badge">Patient Ticket</span>
           ) : (
             <>
               <a className="tab" href="app.html#display" target="_blank" rel="noreferrer">Waiting Room Screen</a>

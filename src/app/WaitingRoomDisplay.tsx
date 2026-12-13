@@ -62,7 +62,7 @@ export default function WaitingRoomDisplay() {
               <div className="wrd__batch-head">
                 <span className="wrd__batch-id">Group {sid}</span>
                 <span className="wrd__batch-desk">
-                  {COHORT_CONFIGS[s.cohort].label} → {COHORT_CONFIGS[s.cohort].stationName}
+                  {COHORT_CONFIGS[s.cohort].stationName}
                 </span>
               </div>
               <div className="wrd__tokens">
@@ -89,7 +89,7 @@ export default function WaitingRoomDisplay() {
       {rfActive.length + sessions.length === 0 && (
         <div className="wrd__empty">
           <p>No patients are being called right now.</p>
-          <p className="wrd__empty-sub">When your group opens, your token will appear here and a text message goes out.</p>
+          <p className="wrd__empty-sub">When your group opens, your token will appear here (in a live clinic, an SMS alert would also be sent).</p>
         </div>
       )}
 

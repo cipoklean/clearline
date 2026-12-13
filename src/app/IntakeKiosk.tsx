@@ -85,9 +85,11 @@ function PhraseTrace({ text, active }: { text: string; active: IntakeExtraction 
     [text, active.matchedSpans]
   );
   if (!text.trim()) return null;
-  const conflictNote =
-    active.subjectNote ||
-    (active.pregnancyConflict ? 'Pregnancy status conflicts with the typed complaint — confirm with the patient before check-in.' : '');
+  const conflictNote = [
+    active.subjectNote,
+    active.ambiguityNote,
+    active.pregnancyConflict ? 'Pregnancy status conflicts with the typed complaint — confirm with the patient before check-in.' : '',
+  ].filter(Boolean).join(' ');
   return (
     <div className="trace-box">
       <div className="trace-box__title">Highlighted Words</div>
@@ -311,8 +313,8 @@ export default function IntakeKiosk({ onOpenPass }: { onOpenPass?: (token: strin
       returnWindowMinute: null,
       returnWindowIso: null,
     };
-    clinic.checkInPatient(patient);
-    setCheckedIn(patient);
+    const saved = clinic.checkInPatient(patient);
+    setCheckedIn(saved);
   };
 
   const SR = getSpeechRecognition();
@@ -370,6 +372,11 @@ export default function IntakeKiosk({ onOpenPass }: { onOpenPass?: (token: strin
               <div className="field"><label>Breaths/min</label><input className="input" type="number" value={respRate} onChange={(e) => setRespRate(e.target.value)} /></div>
             </div>
           )}
+          {vitalsOpen && active.invalidVitals && active.invalidVitals.length > 0 && (
+            <div className="banner banner--warn" style={{ marginBottom: 12 }}>
+              {active.invalidVitals.map((msg) => <div key={msg}>⚠ {msg}</div>)}
+            </div>
+          )}
 
           <div className="field">
             <label>What brought the patient in today?</label>
@@ -393,7 +400,7 @@ export default function IntakeKiosk({ onOpenPass }: { onOpenPass?: (token: strin
             {!SR && <span className="hint">Live speech recognition is not supported in this browser — type or use a preset below.</span>}
           </div>
           <div className="hint" style={{ marginBottom: 14, fontSize: 12 }}>
-            Browser voice input may use your browser's speech service; typed notes never leave this device.
+            Typed notes stay on this device unless you add an optional Gemini key in Settings; browser voice input may use your browser's speech service.
           </div>
           {micError && <div className="banner banner--warn" style={{ marginTop: 0, marginBottom: 12 }}>{micError}</div>}
 
@@ -417,7 +424,7 @@ export default function IntakeKiosk({ onOpenPass }: { onOpenPass?: (token: strin
                 Clearline will highlight warning signs and suggest the right desk.
               </div>
             ) : (<>
-            <PhraseTrace text={text} active={active} />
+            <PhraseTrace text={active.rawText} active={active} />
             <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 10 }}>
               <span className="badge badge--accent">{LANG_NAME[active.language]}</span>
               {active.isPregnant && <span className="badge">pregnant</span>}
@@ -435,6 +442,11 @@ export default function IntakeKiosk({ onOpenPass }: { onOpenPass?: (token: strin
               <div className={`conf-bar__fill ${active.confidence < 0.65 ? 'conf-bar__fill--low' : ''}`} style={{ width: `${active.confidence * 100}%` }} />
             </div>
             <div className="hint" style={{ marginTop: 4 }}>Clarity {(active.confidence * 100).toFixed(0)}% — anything below 65% goes straight to a nurse at the desk.</div>
+            {active.invalidVitals && active.invalidVitals.length > 0 && (
+              <div className="banner banner--warn" style={{ marginTop: 8 }}>
+                {active.invalidVitals.map((msg) => <div key={msg}>⚠ {msg}</div>)}
+              </div>
+            )}
             {active.extractionWarning && (
               <div className="hint" style={{ marginTop: 6, color: 'var(--rf-ink)' }}>{active.extractionWarning}</div>
             )}

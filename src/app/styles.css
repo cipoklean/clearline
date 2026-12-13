@@ -349,7 +349,7 @@ textarea.input { resize: vertical; min-height: 84px; line-height: 1.5; }
 .baseline__cell--win .baseline__note { color: var(--live-ink); font-style: normal; font-weight: 500; }
 
 .tl-row { display: grid; grid-template-columns: 150px 1fr 170px; gap: 10px; align-items: center; margin-bottom: 8px; }
-@media (max-width: 700px) { .tl-row { grid-template-columns: 110px 1fr; } .tl-row__meta { display: none; } }
+@media (max-width: 700px) { .tl-row { grid-template-columns: 110px 1fr; } .tl-row__meta { grid-column: 1 / -1; text-align: left; margin-top: -4px; margin-bottom: 4px; } }
 .tl-row__label { font-size: 12.5px; font-weight: 600; color: var(--muted); }
 .tl-row__meta { font-size: 11.5px; color: var(--muted); text-align: right; white-space: nowrap; }
 .tl-track {

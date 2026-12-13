@@ -33,7 +33,7 @@ interface ClinicContextValue extends ClinicState {
   setGeminiApiKey: (k: string) => void;
   setNurseCount: (n: number) => void;
   setSoundEnabled: (on: boolean) => void;
-  checkInPatient: (p: ClinicPatient) => void;
+  checkInPatient: (p: ClinicPatient) => ClinicPatient;
   callToEmergencyBay: (id: string) => void;
   markSeen: (id: string) => void;
   reassignLane: (id: string, lane: CohortId) => void;
@@ -182,6 +182,16 @@ function loadPersisted(): ClinicState | null {
     const parsed = JSON.parse(raw) as ClinicState;
     if (!Array.isArray(parsed.patients)) return null;
     if (!parsed.epochId) parsed.epochId = DEFAULT_SEED_EPOCH;
+    // records persisted before return windows existed: backfill so no pass shows `~—`
+    for (const p of parsed.patients) {
+      if (
+        p.status === 'waiting' &&
+        p.returnWindowIso == null &&
+        COHORT_CONFIGS[p.decision.lane]?.isBatchable
+      ) {
+        p.returnWindowIso = computeReturnWindowIso(p.decision.lane, p.checkedInAtIso, parsed.patients);
+      }
+    }
     return parsed;
   } catch {
     return null;
@@ -347,7 +357,11 @@ export function ClinicProvider({ children }: { children: React.ReactNode }) {
   const updatePatients = useCallback(
     (mut: (patients: ClinicPatient[]) => ClinicPatient[]) => {
       setState((prev) => {
-        const next = { ...prev, patients: mut(prev.patients) };
+        // merge with whatever another tab persisted since our last render, so a
+        // concurrent write never drops a patient added elsewhere
+        const persisted = loadPersisted();
+        const base = persisted ? mergeRemote(prev, persisted).next : prev;
+        const next = { ...base, patients: mut(base.patients) };
         try {
           localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
         } catch { /* noop */ }
@@ -369,17 +383,30 @@ export function ClinicProvider({ children }: { children: React.ReactNode }) {
     return `T-${String(max + 1).padStart(2, '0')}`;
   }, [state.patients]);
 
-  const checkInPatient = useCallback((p: ClinicPatient) => {
-    updatePatients((ps) => [
-      ...ps,
-      touch({
-        ...p,
-        returnWindowIso:
-          p.returnWindowIso ?? computeReturnWindowIso(p.decision.lane, p.checkedInAtIso, ps),
-      }),
-    ]);
+  const checkInPatient = useCallback((p: ClinicPatient): ClinicPatient => {
+    // token collision safety: read the freshest merged roster before assigning
+    const persisted = loadPersisted();
+    const merged = persisted ? mergeRemote(state, persisted).next : state;
+    const ps = merged.patients;
+    let token = p.token;
+    if (ps.some((q) => q.id !== p.id && q.token === token)) {
+      let max = 0;
+      for (const q of ps) {
+        const m = /(\d+)\s*$/.exec(q.token);
+        if (m) max = Math.max(max, Number(m[1]));
+      }
+      token = `T-${String(max + 1).padStart(2, '0')}`;
+    }
+    const saved = touch({
+      ...p,
+      token,
+      returnWindowIso:
+        p.returnWindowIso ?? computeReturnWindowIso(p.decision.lane, p.checkedInAtIso, ps),
+    });
+    updatePatients((cur) => [...cur.filter((q) => q.id !== p.id), saved]);
     if (p.decision.lane === 'red_flag') chimeRf();
-  }, [updatePatients, chimeRf]);
+    return saved;
+  }, [state, updatePatients, chimeRf]);
 
   const callToEmergencyBay = useCallback((id: string) => {
     updatePatients((ps) =>
