@@ -1,0 +1,473 @@
+<!doctype html>
+<!-- dealt plan
+  type: software
+  deal: hero collage, nav nav-split (re-dealt from nav-cards: software UI page with no photo cards),
+        close close-type, footer footer-dark, rhythm space, buttons tonal, mark arc, ground sky,
+        palette three-stones (stone ground and olive accent answer daylight clinic rooms without
+        harsh white glare), type plex, effect gradient-mesh (hero art frame)
+  moments: iris-opens (#proof)
+  main action: "Open live clinic" (app.html) · secondary hero action: "Run morning proof" (app.html#simulator)
+-->
+<html lang="en" data-type="software" data-radius="soft" data-ground="sky" data-buttons="tonal" data-motion>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Clearline: clinic cohort triage for primary health</title>
+<meta name="description" content="Multilingual clinic triage and symptom-cohort batching that escalates red flags by hard rules and cuts morning waiting times.">
+<meta property="og:type" content="website">
+<meta property="og:title" content="Clearline: clinic cohort triage for primary health">
+<meta property="og:description" content="Multilingual clinic triage and symptom-cohort batching that escalates red flags by hard rules and cuts morning waiting times.">
+<meta property="og:image" content="share.jpg">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<meta name="theme-color" content="#eeecea">
+<!-- <link rel="canonical" href="https://clearline.example/"> -->
+<meta name="site-kind" content="software">
+<meta name="page-type" content="software">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wdth,wght@85..100,400..700&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/assets/system.css">
+<link rel="stylesheet" href="/assets/ui/cards.css">
+<link rel="stylesheet" href="/assets/motion/motion.css">
+<link rel="stylesheet" href="/assets/backgrounds/backgrounds.css">
+<link rel="stylesheet" href="/assets/layout/layout.css">
+<link rel="stylesheet" href="/assets/icons/icon.css">
+<link rel="stylesheet" href="/assets/ui/base.css">
+<link rel="stylesheet" href="/assets/ui/window/fragment.css">
+<link rel="stylesheet" href="/assets/ui/checklist/fragment.css">
+  <link rel="stylesheet" href="/assets/ui/notify/fragment.css">
+<link rel="stylesheet" href="/assets/diagrams/diagram.css">
+<link rel="stylesheet" href="/assets/moments/iris-opens/moment.css">
+<style>
+:root {
+  --p-bg: #eeecea; --p-surface: #e4e1dd; --p-ink: #333231; --p-muted: #625f5b;
+  --p-accent: #5c6b54; --p-accent-ink: #ffffff; --p-action: #5c6b54; --p-action-ink: #ffffff;
+  --p-inv-bg: #333231; --p-inv-surface: #3e3d3c; --p-inv-ink: #eeecea; --p-inv-muted: #adaba9;
+  --p-inv-accent: #eeecea; --p-inv-accent-ink: #333231; --p-inv-action: #eeecea; --p-inv-action-ink: #333231;
+  --font-display: "IBM Plex Sans", system-ui, sans-serif;
+  --font-text: "IBM Plex Sans", system-ui, sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
+  --display-weight: 500;
+  --display-tracking: -0.025em;
+  --display-tracking-xl: -0.035em;
+  --ly-scale: 0.98;
+}
+/* the hero's note card sits on the art's lower-left; the window's content keeps --ly-cut-room clear
+   of the right edge so the frame cut falls on empty margin, never on a status chip */
+.hero__art > .ly-piece--note { left: var(--s-6); bottom: var(--s-6); width: 300px; z-index: 2; }
+.ly-piece--main .d-row { grid-template-columns: 36px minmax(0, 1fr) 56px 96px; }
+.ly-piece--main .d-main { padding-right: var(--ly-cut-room); }
+.hero__proof { font-size: var(--t-small); color: var(--muted); }
+@media (max-width: 1023px) { .hero__art > .ly-piece--note { left: var(--s-4); bottom: var(--s-4); width: 270px; } }
+@media (max-width: 639px) { .ly-piece--main .d-row { grid-template-columns: 36px minmax(0, 1fr) 96px; } .ly-piece--main .d-row .num { display: none; } }
+
+/* the demo pieces drawn by hand inside the hero art and note card (from assets/layout/demo.css:
+   the visual rules only — a real page draws its own screens in these slots) */
+.d-win { background: #fff; color: #16181a; border-radius: 12px; overflow: hidden; font: 400 14px/1.4 var(--font-text);
+         box-shadow: 0 0 0 1px rgb(0 0 0 / .07), 0 24px 60px -28px rgb(0 0 0 / .45); text-align: left; }
+.d-win__bar { display: flex; align-items: center; gap: 10px; height: 40px; padding: 0 14px; border-bottom: 1px solid rgb(0 0 0 / .07); font-size: 13px; color: #5d6268; }
+.d-win__dots { display: flex; gap: 6px; } .d-win__dots i { width: 10px; height: 10px; border-radius: 50%; background: #dcdfe2; }
+.d-win__body { display: grid; grid-template-columns: 160px 1fr; min-height: 420px; }
+.d-side { padding: 14px 10px; border-right: 1px solid rgb(0 0 0 / .07); display: grid; align-content: start; gap: 2px; font-size: 13px; color: #4d5257; }
+.d-side > span { display: flex; align-items: center; gap: 8px; height: 30px; padding: 0 8px; border-radius: 7px; }
+.d-side > span.is-on { background: rgb(0 0 0 / .05); color: #16181a; font-weight: 500; }
+.d-side > span i { width: 14px; height: 14px; border-radius: 4px; background: currentColor; opacity: .3; flex: none; }
+.d-side .d-side__label { font-size: 13px; color: #8a8f94; height: 26px; margin-top: 8px; }
+.d-main { padding: 16px 18px; display: grid; align-content: start; gap: 12px; min-width: 0; }
+.d-main__head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.d-main__head h4 { font: 600 16px/1.2 var(--font-text); letter-spacing: -0.01em; margin: 0; color: inherit; }
+.d-btn { display: inline-flex; align-items: center; height: 28px; padding: 0 10px; border-radius: 7px; background: #16181a; color: #fff; font-size: 13px; font-weight: 500; }
+.d-tabs { display: flex; gap: 4px; font-size: 13px; } .d-tabs span { padding: 4px 10px; border-radius: 99px; color: #6b7076; } .d-tabs span.is-on { background: rgb(0 0 0 / .06); color: #16181a; font-weight: 500; }
+.d-rows { display: grid; border-top: 1px solid rgb(0 0 0 / .07); }
+.d-row { display: grid; grid-template-columns: 36px minmax(0, 1fr) 56px 96px; align-items: center; gap: 12px; padding: 9px 2px; border-bottom: 1px solid rgb(0 0 0 / .07); font-size: 13px; }
+.d-row .d-thumb { width: 36px; height: 36px; border-radius: 8px; object-fit: cover; background: #eef0ee; }
+.d-row b { display: block; font-weight: 500; color: #16181a; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.d-row small { color: #4d5257; font-size: 13px; }
+.d-row .num { text-align: right; font-variant-numeric: tabular-nums; }
+@media (max-width: 639px) { .d-win__body { grid-template-columns: 1fr; } .d-side { display: none; } }
+.d-chip { justify-self: end; display: inline-flex; align-items: center; gap: 5px; height: 22px; padding: 0 8px; border-radius: 99px; font-size: 13px; font-weight: 500; background: #e7f4ec; color: #17673f; white-space: nowrap; }
+.d-chip::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+.d-chip--low { background: #fdf0dc; color: #8a5300; }
+.d-chip--out { background: #fbe6e3; color: #a3271b; }
+.d-card { background: #fff; color: #16181a; border-radius: 12px; padding: 14px 16px; font: 400 14px/1.4 var(--font-text); text-align: left;
+          box-shadow: 0 0 0 1px rgb(0 0 0 / .07), 0 18px 44px -20px rgb(0 0 0 / .45); }
+.d-card h5 { margin: 0 0 4px; font: 600 14px/1.3 var(--font-text); }
+.d-card p { margin: 0; color: #5d6268; font-size: 13px; }
+.d-card__row { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.d-note__line { display: flex; align-items: center; gap: 10px; padding: 7px 0; font-size: 13px; color: #3d4247; border-top: 1px solid rgb(0 0 0 / .06); }
+.d-note__line:first-of-type { border-top: 0; }
+.d-note__line i { width: 18px; height: 18px; border-radius: 50%; flex: none; display: grid; place-items: center; background: #e7f4ec; color: #17673f; font-style: normal; font-size: 13px; font-weight: 700; }
+.d-note__line i.warn { background: #fbe6e3; color: #a3271b; }
+.d-note__line b { font-weight: 500; color: #16181a; }
+
+/* app-frame recipe (references/sections-library.md): the board window beside the open batch checklist */
+.app.ui { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); margin-top: var(--s-7); background: var(--u-bg); border: 1px solid var(--u-border); border-radius: var(--u-r); box-shadow: var(--u-shadow); }
+.app > .app__pane { position: relative; min-width: 0; min-height: 0; overflow: hidden; }
+.app > .app__pane + .app__pane { border-left: 1px solid var(--u-line); }
+.app > .app__pane > .ui-panel { width: 100%; border: 0; border-radius: 0; box-shadow: none; }
+.app > .app__pane::after { content: ""; position: absolute; inset: auto 0 0 0; height: 64px; background: linear-gradient(transparent, var(--u-bg)); pointer-events: none; }
+@media (min-width: 1024px) and (max-width: 1279px) { .app.ui { grid-template-columns: minmax(0, 4fr) minmax(0, 8fr); } }
+@media (max-width: 1023px) {
+  .app.ui { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
+  .app > .app__pane--list { max-height: 252px; }
+  .app > .app__pane--list::after { display: none; }
+  .app .ui-win__side { display: none; }
+  .app .ui-win__body { grid-template-columns: minmax(0, 1fr); }
+  .app > .app__pane + .app__pane { border-left: 0; border-top: 1px solid var(--u-line); }
+}
+@media (max-width: 639px) {
+  .app.ui { grid-template-rows: minmax(0, 1fr); }
+  .app > .app__pane--list { display: none; }
+  .app > .app__pane + .app__pane { border-top: 0; }
+}
+
+/* the iris ring resizes with width/height during the scrub (a real layout shift): the reveal
+   keeps the masked cover only */
+#proof .mo-io__ring { display: none; }
+
+/* a bigger iris gutter, so the ground-change edge keeps clear air (the moment's own inset) */
+#proof .mo-io, #proof { --mo-gap: clamp(24px, 3.2vw, 44px); }
+
+/* the proof rows spread to fill the screen under the heading, so the section ends on its own line */
+#proof .rows { flex: 1 1 0; display: flex; flex-direction: column; }
+#proof .rows > li { flex: 1 1 0; align-content: center; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); }
+#proof .rows__value { text-align: left; }
+
+/* the phone hero keeps the longest allowed headline above the fold: a slightly tighter
+   top gap */
+@media (max-width: 639px) { .hero { --hgap: 32px; } }
+
+/* intake split: the lanes diagram's panel height on a phone */
+@media (max-width: 639px) { #intake .panel { --p-h: 280px; } }
+
+/* diagram nodes read as quiet rows, not buttons: flat surface, hairline, no gradient core */
+#intake .panel { background: var(--p-surface); }
+.dg .dg-node--core { background: var(--dg-node) !important; color: var(--dg-ink) !important; box-shadow: inset 0 0 0 1px var(--dg-line) !important; }
+
+/* the hero's window keeps --ly-cut-room clear: the sidebar goes under 1280, and on a phone it
+   shows only its first row, ending on a whole row */
+@media (max-width: 1279px) {
+  .ly-piece--main .d-win__body { grid-template-columns: 1fr; }
+  .ly-piece--main .d-side { display: none; }
+  .ly-piece--main .d-row:nth-of-type(n+5) { display: none; }
+}
+@media (max-width: 1023px) { .ly-piece--main .d-row:nth-of-type(n+4) { display: none; } }
+@media (max-width: 639px) {
+  .d-win__body { min-height: 0; }
+  .ly-piece--main .d-row:nth-of-type(n+4) { display: none; }
+  .ly-piece--main .d-row:nth-of-type(n+2) { display: none; }
+}
+
+/* secondary action on the hero: a clear outline off the tonal ground */
+.hero .btn--secondary { background: transparent !important; box-shadow: inset 0 0 0 1px var(--ink); }
+
+/* FAQ rows tightened; the wrap is the grid. Above tablet the columns sit side by side in one
+   row and the faq spreads to the section's foot; from tablet down the first row grows so the
+   alert panel fills what the heading leaves and the faq ends on the standard gap */
+#questions .grid > .span-5, #questions .grid > .span-6 { display: flex; flex-direction: column; min-height: 0; }
+#questions .faq { display: flex; flex-direction: column; min-height: 0; }
+#questions .faq > .faq__item { padding: var(--s-4) 0; }
+@media (min-width: 640px) {
+  #questions .wrap.grid { grid-template-rows: minmax(min-content, 1fr) auto; }
+}
+@media (min-width: 1024px) {
+  /* side by side: the faq column grows to the row and spreads its items to the section's foot */
+  #questions .faq { flex: 1 1 0; justify-content: space-between; }
+}
+@media (min-width: 640px) and (max-width: 1023px) {
+  #questions .panel { flex: 1 1 0; min-height: 170px; height: auto !important; }
+}
+@media (max-width: 1023px) { #questions .panel { --p-h: 180px; } }
+@media (max-width: 639px) {
+  #questions .panel { flex: 1 1 0; min-height: 160px; height: auto !important; }
+  #questions .grid > .span-6 { justify-content: center; }
+  #questions .faq { flex: 0 1 auto; }
+  #questions .faq > .faq__item { padding: var(--s-3) 0; }
+}
+#questions .stage > .at-rise { --ax: 32px; --ay: calc(100% - 180px); --fit-max: 380px; }
+
+/* on a phone the intake's diagram row absorbs the screen's leftover, so the section ends on
+   its own line */
+@media (max-width: 639px) {
+  #intake { --padt: 64px; }
+  #intake .wrap > .grid { flex: 1 1 0; min-height: 0; grid-template-rows: auto minmax(0, 1fr); }
+  #intake .grid > .span-6 { min-height: 0; display: flex; flex-direction: column; }
+  #intake .panel { height: 100% !important; min-height: 220px; }
+  #intake .dg-node .dg-sub { display: none; }
+}
+@media (max-width: 479px) {
+  /* under ~480 the intake's content can pass the screen: let it grow instead of squeezing */
+  #intake .wrap > .grid { flex: 0 1 auto; min-height: auto; }
+}
+
+/* the diagram pulses by class on scroll-in: keep its states instant so nothing "reveals" */
+#intake .dg, #intake .dg * { transition: none !important; animation: none !important; }
+/* the lane cards keep one shared outline: a frozen pulse state must not read as a third button */
+#intake .dg-node--card:is(.is-hit, .is-done) { border-color: var(--dg-line) !important; box-shadow: inset 0 0 0 1px var(--dg-line) !important; background: var(--dg-node) !important; color: var(--dg-ink) !important; }
+
+/* the drawn mock's "Cleared" state lifts to reading contrast on its own ground */
+#board .ui, #questions .ui { --u-muted: #55514d; }
+.ui-win__st.is-done { color: #55524e; }
+</style>
+<script>document.documentElement.classList.add('m-enter');setTimeout(()=>document.documentElement.classList.add('m-enter-done'),700)</script>
+<script src="/assets/backgrounds/backgrounds.js"></script>
+<script>document.documentElement.classList.add('mo-js');setTimeout(()=>document.documentElement.classList.add('mo-safe'),2500)</script>
+<link rel="modulepreload" href="/assets/moments/moments.js">
+<link rel="modulepreload" href="/assets/moments/lib.js">
+<link rel="modulepreload" href="/assets/moments/iris-opens/moment.js">
+</head>
+<body>
+
+<header class="nav nav--split">
+  <div class="wrap nav__bar">
+    <a class="skip-link" href="#top">Skip to content</a>
+    <nav class="nav__links" aria-label="Main">
+      <div class="nav__item"><a class="nav__link" href="#board">Board</a></div>
+      <div class="nav__item"><a class="nav__link" href="#intake">Intake</a></div>
+      <div class="nav__item"><a class="nav__link" href="#proof">Proof</a></div>
+      <div class="nav__item"><a class="nav__link" href="#questions">Questions</a></div>
+    </nav>
+    <a class="nav__logo" href="#top"><span class="mark" data-mark="arc" aria-hidden="true"></span>Clearline</a>
+    <div class="nav__actions">
+      <a class="btn btn--primary" href="app.html">Open live clinic</a>
+    </div>
+    <button class="nav__toggle" type="button" aria-expanded="false" aria-label="Menu"><svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true"><path d="M2 5h14M2 13h14" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg></button>
+  </div>
+</header>
+
+<main id="top">
+  <section class="hero hero--collage" data-enter aria-labelledby="hero-h">
+    <div class="wrap"><div class="hero-text grid hero__grid">
+      <div class="hero__text span-5">
+        <h1 id="hero-h">Clinic cohort triage for primary health</h1>
+        <p class="hero__lead">Clearline screens walk-ins in five Nigerian languages, escalates danger signs by hard clinical rules, and batches routine care into 20-minute cohorts. Cuts median wait from 77.5 to 39 minutes.</p>
+        <div class="btn-row">
+          <a class="btn btn--primary" href="app.html">Open live clinic<svg class="m-arrow" viewBox="0 0 12 12" aria-hidden="true"><path class="m-arrow__stem" d="M1 6h8"/><path class="m-arrow__head" d="M4.5 2.5 8 6l-3.5 3.5"/></svg></a>
+          <a class="btn btn--secondary" href="app.html#simulator">Run morning proof</a>
+        </div>
+        <p class="hero__proof">Pidgin, Yoruba, Hausa, Igbo, and English with zero app install.</p>
+      </div>
+      <div class="hero__art span-6 start-7" data-fx="gradient-mesh" data-fx-seed="14" role="img" aria-label="Clearline's morning command board: six cohort lanes beside a red-flag escalation that bypassed the queue">
+        <div class="ly-piece ly-piece--main d-win" aria-hidden="true">
+          <div class="d-win__bar"><span class="d-win__dots"><i></i><i></i><i></i></span><span>Clearline · Surulere PHC Morning</span></div>
+          <div class="d-win__body">
+            <div class="d-side">
+              <span class="is-on"><i></i>Board</span><span><i></i>Intake</span><span><i></i>Simulator</span><span><i></i>Passes</span>
+              <span class="d-side__label">Lanes</span><span><i></i>Malaria RDT</span><span><i></i>Antenatal</span><span><i></i>Refills</span>
+            </div>
+            <div class="d-main">
+              <div class="d-main__head"><h4>Cohort lanes</h4><span class="d-btn">Start batch</span></div>
+              <div class="d-tabs"><span class="is-on">Waiting 18</span><span>In session 6</span><span>Cleared 4</span></div>
+              <div class="d-rows">
+                <div class="d-row"><span class="d-thumb" style="background:#f0d9d6"></span><div><b>Baby Tobi Adeyemi</b><small>RF-PED-01 · Emergency Bay 1</small></div><span class="num">1</span><span class="d-chip d-chip--out">Emergency</span></div>
+                <div class="d-row"><span class="d-thumb" style="background:#cfd6c8"></span><div><b>Malaria RDT Batch</b><small>Lab Desk 2 · cassette read at T+15</small></div><span class="num">8</span><span class="d-chip">Batch ready</span></div>
+                <div class="d-row"><span class="d-thumb" style="background:#dcd8d2"></span><div><b>Antenatal Vitals</b><small>ANC Room 1 · shared bench</small></div><span class="num">4</span><span class="d-chip d-chip--low">Filling</span></div>
+                <div class="d-row"><span class="d-thumb" style="background:#e2d9cd"></span><div><b>BP &amp; Refills</b><small>Refill Window · folder pull</small></div><span class="num">3</span><span class="d-chip d-chip--low">Filling</span></div>
+                <div class="d-row"><span class="d-thumb" style="background:#d5cdc3"></span><div><b>Immunization</b><small>Cold-Chain Desk · multi-dose vial</small></div><span class="num">2</span><span class="d-chip d-chip--low">Waiting</span></div>
+                <div class="d-row"><span class="d-thumb" style="background:#e6e0d8"></span><div><b>Wound Dressing</b><small>Procedure Bay · sterile trolley</small></div><span class="num">1</span><span class="d-chip d-chip--low">Waiting</span></div>
+              </div>
+            </div>
+          </div>
+        </div>
+        <div class="ly-piece ly-piece--note d-card" aria-hidden="true" data-ly-steps="700">
+          <div class="d-card__row"><h5>Rule RF-PED-01</h5><span class="d-chip d-chip--out" data-step data-step-at="4">Bypassed</span></div>
+          <div class="d-note__line" data-step><i>✓</i><span><b>Pidgin intake</b> normalized</span></div>
+          <div class="d-note__line" data-step><i>✓</i><span><b>Under 5y</b> + high fever + not feeding</span></div>
+          <div class="d-note__line" data-step><i class="warn">!</i><span>Called to <b>Emergency Bay 1</b></span></div>
+        </div>
+      </div>
+    </div></div>
+  </section>
+
+  <section class="section" id="board" aria-labelledby="board-h">
+    <div class="wrap">
+      <div class="grid">
+        <h2 id="board-h" class="span-5">One triage board for the morning rush</h2>
+        <div class="span-6 start-7">
+          <p>Nurses see deterministic red flags pinned above routine cohorts, start an eight-patient malaria batch in one click, and confirm or override every assignment.</p>
+          <p><a class="link" href="app.html">Open the command board</a></p>
+        </div>
+      </div>
+      <div class="ui app fill" role="img" aria-label="Clearline triage board showing morning cohorts beside an active Malaria RDT batch checklist" data-ui-pause-host>
+        <div class="app__pane app__pane--list">
+          <div class="ui ui-panel ui-win" data-ui="window" data-open="Waiting" data-work="In batch" data-done="Cleared">
+            <div class="ui-win__bar">
+              <span class="ui-dots" aria-hidden="true"><i></i><i></i><i></i></span>
+              <span class="ui-win__crumb">Command Board <i>/</i> <b>Waiting</b></span>
+              <span class="ui-spacer"></span>
+              <span class="ui-win__search" aria-hidden="true"><svg class="ui-icon" viewBox="0 0 16 16"><circle cx="7" cy="7" r="4.5"/><path d="m10.5 10.5 3 3"/></svg><span class="ui-win__ph">Search</span><span class="ui-kbd">/</span></span>
+            </div>
+            <div class="ui-win__body">
+              <nav class="ui-win__side" aria-hidden="true">
+                <span class="ui-win__nav is-on"><svg class="ui-icon" viewBox="0 0 16 16"><path d="M2.5 9h3l1 1.5h3l1-1.5h3"/><path d="M2.5 9 4 3.5h8L13.5 9v3.5h-11z"/></svg>Waiting<em>18</em></span>
+                <span class="ui-win__nav"><svg class="ui-icon" viewBox="0 0 16 16"><circle cx="8" cy="6" r="2.5"/><path d="M3.5 13.5c.6-2.3 2.4-3.5 4.5-3.5s3.9 1.2 4.5 3.5"/></svg>In batch<em>6</em></span>
+                <span class="ui-win__nav"><svg class="ui-icon" viewBox="0 0 16 16"><circle cx="8" cy="8" r="5.5"/><path d="M8 5v3l2 1.5"/></svg>Red flags<em>2</em></span>
+                <span class="ui-win__nav"><svg class="ui-icon" viewBox="0 0 16 16"><path d="m3.5 8.4 2.8 2.8 6.2-6.4"/></svg>Cleared</span>
+                <span class="ui-win__label">Lanes</span>
+                <span class="ui-win__nav"><span class="ui-win__hash">#</span>Malaria</span>
+                <span class="ui-win__nav"><span class="ui-win__hash">#</span>Antenatal</span>
+                <span class="ui-win__nav"><span class="ui-win__hash">#</span>Refills</span>
+              </nav>
+              <div class="ui-win__main">
+                <div class="ui-win__cols" aria-hidden="true"><span>Patient</span><span>Cohort</span><span>Status</span><span>Wait</span></div>
+                <ul class="ui-win__rows">
+                  <li class="ui-win__row" data-row><span class="ui-avatar" data-tone="5">TA</span><span class="ui-win__who">Baby Tobi Adeyemi</span><span class="ui-win__sub">RF-PED-01 · Emergency Bay 1</span><span class="ui-win__st is-you" data-st>Emergency</span><span class="ui-win__age">26m</span></li>
+                  <li class="ui-win__row" data-row><span class="ui-avatar" data-tone="4">FO</span><span class="ui-win__who">Funke Ogunleye</span><span class="ui-win__sub">RF-MAT-01 · Emergency Bay 1</span><span class="ui-win__st is-you" data-st>Emergency</span><span class="ui-win__age">55m</span></li>
+                  <li class="ui-win__row" data-row><span class="ui-avatar" data-tone="1">AY</span><span class="ui-win__who">Amina Yusuf</span><span class="ui-win__sub">Malaria RDT · Lab Desk 2</span><span class="ui-win__st is-work" data-st>In batch</span><span class="ui-win__age">38m</span></li>
+                  <li class="ui-win__row" data-row><span class="ui-avatar" data-tone="3">CO</span><span class="ui-win__who">Chika Okoli</span><span class="ui-win__sub">Malaria RDT · Lab Desk 2</span><span class="ui-win__st is-work" data-st>In batch</span><span class="ui-win__age">32m</span></li>
+                  <li class="ui-win__row" data-row><span class="ui-avatar" data-tone="2">TF</span><span class="ui-win__who">Tunde Fashola</span><span class="ui-win__sub">Malaria RDT · Lab Desk 2</span><span class="ui-win__st is-work" data-st>In batch</span><span class="ui-win__age">28m</span></li>
+                  <li class="ui-win__row" data-row><span class="ui-avatar" data-tone="1">BA</span><span class="ui-win__who">Bola Adesina</span><span class="ui-win__sub">Antenatal · ANC Room 1</span><span class="ui-win__st" data-st>Waiting</span><span class="ui-win__age">36m</span></li>
+                  <li class="ui-win__row" data-row><span class="ui-avatar" data-tone="3">IS</span><span class="ui-win__who">Ibrahim Sani</span><span class="ui-win__sub">BP &amp; Refills · Refill Window</span><span class="ui-win__st" data-st>Waiting</span><span class="ui-win__age">34m</span></li>
+                  <li class="ui-win__row" data-row><span class="ui-avatar" data-tone="2">ZL</span><span class="ui-win__who">Baby Zainab Lawal</span><span class="ui-win__sub">Immunization · Cold-Chain Desk</span><span class="ui-win__st" data-st>Waiting</span><span class="ui-win__age">30m</span></li>
+                  <li class="ui-win__row" data-row><span class="ui-avatar" data-tone="4">KA</span><span class="ui-win__who">Kemi Adebayo</span><span class="ui-win__sub">Malaria RDT · Lab Desk 2</span><span class="ui-win__st" data-st>Waiting</span><span class="ui-win__age">22m</span></li>
+                  <li class="ui-win__row" data-row><span class="ui-avatar" data-tone="5">CO</span><span class="ui-win__who">Baby Fareeda Musa</span><span class="ui-win__sub">Immunization · Cold-Chain Desk</span><span class="ui-win__st" data-st>Waiting</span><span class="ui-win__age">20m</span></li>
+                  <li class="ui-win__row" data-row><span class="ui-avatar" data-tone="1">SB</span><span class="ui-win__who">Sadiq Bello</span><span class="ui-win__sub">Wound Dressing · Procedure Bay</span><span class="ui-win__st" data-st>Waiting</span><span class="ui-win__age">18m</span></li>
+                  <li class="ui-win__row" data-row><span class="ui-avatar" data-tone="3">NA</span><span class="ui-win__who">Nkechi Agu</span><span class="ui-win__sub">Antenatal · ANC Room 1</span><span class="ui-win__st" data-st>Waiting</span><span class="ui-win__age">16m</span></li>
+                  <li class="ui-win__row" data-row><span class="ui-avatar" data-tone="2">EN</span><span class="ui-win__who">Emeka Nwachukwu</span><span class="ui-win__sub">Malaria RDT · Lab Desk 2</span><span class="ui-win__st is-done" data-st>Cleared</span><span class="ui-win__age">12m</span></li>
+                  <li class="ui-win__row" data-row><span class="ui-avatar" data-tone="4">HG</span><span class="ui-win__who">Hauwa Garba</span><span class="ui-win__sub">BP &amp; Refills · Refill Window</span><span class="ui-win__st is-done" data-st>Cleared</span><span class="ui-win__age">10m</span></li>
+                </ul>
+              </div>
+            </div>
+          </div>
+        </div>
+        <div class="app__pane app__pane--open" data-ui-loop>
+          <div class="ui ui-panel ui-checks" data-ui="checklist">
+            <div class="ui-checks__head">
+              <div class="ui-title">Malaria RDT Batch #2 · Lab Desk 2</div>
+              <span class="ui-spacer"></span>
+              <div class="ui-meta" data-checks-count>5 of 12</div>
+            </div>
+            <div class="ui-checks__bar"><i data-checks-bar style="--k:0.42"></i></div>
+            <ul class="ui-checks__list">
+              <li class="ui-check is-done"><span class="ui-check__box"><svg viewBox="0 0 16 16"><path d="m4.5 8.2 2.3 2.3 4.7-5"/></svg></span><span class="ui-check__label">Tray setup: cassettes, lancets, gloves</span></li>
+              <li class="ui-check is-done"><span class="ui-check__box"><svg viewBox="0 0 16 16"><path d="m4.5 8.2 2.3 2.3 4.7-5"/></svg></span><span class="ui-check__label">Q-01 Amina Yusuf — prick &amp; drop</span></li>
+              <li class="ui-check is-done"><span class="ui-check__box"><svg viewBox="0 0 16 16"><path d="m4.5 8.2 2.3 2.3 4.7-5"/></svg></span><span class="ui-check__label">Q-04 Chika Okoli — prick &amp; drop</span></li>
+              <li class="ui-check is-done"><span class="ui-check__box"><svg viewBox="0 0 16 16"><path d="m4.5 8.2 2.3 2.3 4.7-5"/></svg></span><span class="ui-check__label">Q-06 Tunde Fashola — prick &amp; drop</span></li>
+              <li class="ui-check is-done"><span class="ui-check__box"><svg viewBox="0 0 16 16"><path d="m4.5 8.2 2.3 2.3 4.7-5"/></svg></span><span class="ui-check__label">Q-09 Kemi Adebayo · cassette read</span></li>
+              <li class="ui-check"><span class="ui-check__box"><svg viewBox="0 0 16 16"><path d="m4.5 8.2 2.3 2.3 4.7-5"/></svg></span><span class="ui-check__label">Q-13 Emeka Nwachukwu · cassette read</span></li>
+              <li class="ui-check"><span class="ui-check__box"><svg viewBox="0 0 16 16"><path d="m4.5 8.2 2.3 2.3 4.7-5"/></svg></span><span class="ui-check__label">Q-16 Yemi Oladipo · cassette read</span></li>
+              <li class="ui-check"><span class="ui-check__box"><svg viewBox="0 0 16 16"><path d="m4.5 8.2 2.3 2.3 4.7-5"/></svg></span><span class="ui-check__label">Q-19 Femi Bakare — prick &amp; drop</span></li>
+              <li class="ui-check"><span class="ui-check__box"><svg viewBox="0 0 16 16"><path d="m4.5 8.2 2.3 2.3 4.7-5"/></svg></span><span class="ui-check__label">Q-23 Obinna Igwe — prick &amp; drop</span></li>
+              <li class="ui-check"><span class="ui-check__box"><svg viewBox="0 0 16 16"><path d="m4.5 8.2 2.3 2.3 4.7-5"/></svg></span><span class="ui-check__label">Shared 15-min incubation · parallel reads</span></li>
+              <li class="ui-check"><span class="ui-check__box"><svg viewBox="0 0 16 16"><path d="m4.5 8.2 2.3 2.3 4.7-5"/></svg></span><span class="ui-check__label">Result slips + treatment cards signed</span></li>
+              <li class="ui-check"><span class="ui-check__box"><svg viewBox="0 0 16 16"><path d="m4.5 8.2 2.3 2.3 4.7-5"/></svg></span><span class="ui-check__label">Complete batch · return passes closed</span></li>
+            </ul>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="section" id="intake" aria-labelledby="intake-h">
+    <div class="wrap">
+      <div class="section-head">
+        <h2 id="intake-h">Clearline intake hears five languages, routes three lanes</h2>
+      </div>
+      <div class="grid">
+        <div class="span-5">
+          <p>Speech or text in Pidgin, Yoruba, Hausa, Igbo, or English is normalized on the kiosk itself; an optional Gemini 2.5 Flash key can sharpen the extraction.</p>
+          <p>Six deterministic rules then check the structured symptoms: maternal danger signs, pediatric IMCI signs, cardiopulmonary distress, neurological deficits, trauma, and hard vital thresholds. Any hit bypasses every queue to Emergency Bay 1.</p>
+          <p>Nothing is diagnosed. Extraction under 65% confidence routes to Nurse Manual Review; a nurse confirms or overrides every assignment.</p>
+          <p><a class="link" href="app.html#intake">Test voice intake</a></p>
+        </div>
+        <div class="span-6 start-7">
+          <div class="panel" style="--p-h: 440px">
+            <div class="dg" data-diagram>
+<script type="application/json">
+{
+  "layout": "lanes",
+  "motion": { "pulse": "none" },
+  "alt": "A walk-in's spoken complaint is normalized, checked against Clearline's deterministic rules, and routed to the emergency bay, a routine cohort, or a return pass.",
+  "input": { "label": "Voice", "icon": "ui:mic", "kind": "card", "sub": "5 languages" },
+  "core": { "label": "Clearline", "icon": "ui:scan-text", "kind": "core-pill" },
+  "lanes": [
+    { "label": "Urgent", "icon": "ui:triangle-alert", "kind": "card", "sub": "RF · now" },
+    { "label": "Cohorts", "icon": "ui:users", "kind": "card", "sub": "20-min cap" },
+    { "label": "Pass", "icon": "ui:ticket", "kind": "card", "sub": "SMS + slip" }
+  ]
+}
+</script>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="section ground-inverse" id="proof" data-moment="iris-opens" data-moment-opts='{"from": "base"}' aria-labelledby="proof-h">
+    <div class="wrap">
+      <div class="section-head">
+        <h2 id="proof-h">The Clearline simulator on forty morning arrivals</h2>
+        <p class="t-lead">The same 40-patient Lagos clinic morning run across two nurses returns 18.9 patient-hours before noon.</p>
+      </div>
+      <ul class="rows">
+        <li><span class="rows__name">Median patient wait</span><span class="rows__value">77.5&nbsp;min FIFO to 39.0&nbsp;min Clearline</span></li>
+        <li><span class="rows__name">Red-flag wait to nurse</span><span class="rows__value">94&nbsp;min FIFO to 13&nbsp;min Clearline</span></li>
+        <li><span class="rows__name">Patients cleared by noon</span><span class="rows__value">37 of 40 FIFO to 40 of 40 in 10&nbsp;batches</span></li>
+        <li><span class="rows__name">Morning shift duration</span><span class="rows__value">256&nbsp;min FIFO to 176&nbsp;min Clearline</span></li>
+      </ul>
+      <p><a class="link" href="app.html#simulator">Inspect the morning simulation</a></p>
+    </div>
+  </section>
+
+  <section class="section g2m" id="questions" aria-labelledby="questions-h">
+    <div class="wrap grid">
+        <div class="span-5">
+          <h2 id="questions-h">Questions</h2>
+          <p>Clinical safety boundaries, patients without smartphones, and local execution.</p>
+          <p><a class="link" href="app.html#pass">Preview a patient return pass</a></p>
+          <div class="panel" style="--p-h: 232px" role="img" aria-label="Return alerts: a batch-open notice, an SMS, and a printed token slip">
+            <div class="stage stage--fade-b"><div class="at-rise fit">
+              <div class="ui ui-notify" data-ui="notify" aria-hidden="true">
+                <ul class="ui-notify__list" data-notify-list>
+                  <li class="ui-note"><span class="ui-avatar ui-note__av" data-tone="1">AY</span><span class="ui-note__text"><span class="ui-note__title">Batch M-B02 open · Q-01<time>now</time></span><span class="ui-note__body">Return to Lab Desk 2 — cohort called</span></span><span class="ui-btn ui-btn--sm ui-note__btn">Show</span></li>
+                  <li class="ui-note"><span class="ui-note__ico"><svg class="ui-icon" viewBox="0 0 16 16"><path d="M4 2.5h5l3 3v8H4z"/><path d="M9 2.5v3h3"/></svg></span><span class="ui-note__text"><span class="ui-note__title">SMS return alert · Token Q-01<time>1m</time></span><span class="ui-note__body">CLEARLINE Q-01: batch open, Lab Desk 2</span></span></li>
+                  <li class="ui-note"><span class="ui-note__ico"><svg class="ui-icon" viewBox="0 0 16 16"><path d="m3.5 8.4 2.8 2.8 6.2-6.4"/></svg></span><span class="ui-note__text"><span class="ui-note__title">Paper slip printed<time>2m</time></span><span class="ui-note__body">Token Q-02 · Antenatal · ANC Room 1</span></span></li>
+                </ul>
+              </div>
+            </div></div>
+          </div>
+        </div>
+        <div class="span-6 start-7">
+          <div class="faq">
+            <div class="faq__item"><h3>Does Clearline diagnose patients?</h3><p>No. Deterministic rules flag danger signs; a nurse confirms or overrides each call.</p></div>
+            <div class="faq__item"><h3>What does Clearline do with unclear speech?</h3><p>Under 65% confidence it routes to Nurse Manual Review, not any batch.</p></div>
+            <div class="faq__item"><h3>Do patients need a smartphone for Clearline?</h3><p>No. Front desk staff print a paper token slip at check-in and send a 140-character SMS return alert when the batch opens.</p></div>
+            <div class="faq__item"><h3>Can a Clearline cohort wait too long?</h3><p>No. At a lane's 20-minute ceiling the batch runs at whatever size it has.</p></div>
+            <div class="faq__item"><h3>Does Clearline need an API key?</h3><p>No. Everything runs in the browser; a Gemini key is an optional booster.</p></div>
+          </div>
+        </div>
+    </div>
+  </section>
+</main>
+
+<footer class="footer closing footer--dark ground-inverse" id="contact" aria-labelledby="close-h">
+  <div class="wrap">
+    <div class="closing__cta close--type">
+      <div class="section-head"><h2 id="close-h">Run the morning queue in your browser</h2><p class="t-small muted">Includes the 40-patient simulator, five-language intake, and synced return passes.</p></div>
+      <a class="btn btn--primary btn--xl btn--wide" href="app.html">Open live clinic<svg class="m-arrow" viewBox="0 0 12 12" aria-hidden="true"><path class="m-arrow__stem" d="M1 6h8"/><path class="m-arrow__head" d="M4.5 2.5 8 6l-3.5 3.5"/></svg></a>
+    </div>
+    <div class="closing__links">
+      <div class="grid">
+        <div class="span-6 stack-4">
+          <a class="nav__logo" href="#top"><span class="mark" data-mark="arc" aria-hidden="true"></span>Clearline</a>
+          <p class="footer__lede">Cohort triage software for primary healthcare clinics.</p>
+        </div>
+        <div class="span-3 start-7 footer__col"><h3>Overview</h3><ul><li><a href="#board">Board</a></li><li><a href="#intake">Intake</a></li><li><a href="#proof">Proof</a></li><li><a href="#questions">Questions</a></li></ul></div>
+        <div class="span-3 footer__col"><h3>Application</h3><ul><li><a href="app.html">Command board</a></li><li><a href="app.html#intake">Voice intake</a></li><li><a href="app.html#simulator">FIFO vs cohort</a></li><li><a href="app.html#pass">Patient pass</a></li></ul></div>
+      </div>
+      <div class="footer__legal">
+        <span>&copy; 2026 Clearline</span>
+      </div>
+    </div>
+  </div>
+</footer>
+
+<script type="module" src="/assets/system.js"></script>
+<script type="module" src="/assets/layout/layout.js"></script>
+<script type="module" src="/assets/ui/ui.js"></script>
+<script type="module" src="/assets/diagrams/mount.js"></script>
+<script type="module" src="/assets/moments/moments.js"></script>
+</body>
+</html>

@@ -1,0 +1,162 @@
+import { describe, expect, it } from 'vitest';
+import { evaluateTriageRules } from '../triageRules';
+import { IntakeExtraction, SymptomCode, VitalSigns } from '../types';
+
+function extraction(overrides: Partial<IntakeExtraction> = {}): IntakeExtraction {
+  return {
+    rawText: 'test complaint',
+    language: 'en',
+    englishSummary: 'test',
+    patientName: 'Test Patient',
+    ageYears: 30,
+    isPregnant: false,
+    symptoms: ['cough_mild'] as SymptomCode[],
+    durationHours: null,
+    vitals: undefined,
+    confidence: 0.9,
+    extractionSource: 'deterministic-nlp',
+    matchedPhrases: [],
+    ...overrides,
+  };
+}
+
+describe('evaluateTriageRules — deterministic red-flag rules', () => {
+  it('RF-MAT-01 fires for pregnant patient with maternal danger signs', () => {
+    const d = evaluateTriageRules(extraction({ isPregnant: true, symptoms: ['severe_headache', 'blurred_vision'] }));
+    expect(d.lane).toBe('red_flag');
+    expect(d.priority).toBe('immediate');
+    expect(d.firedRules.map((r) => r.ruleId)).toContain('RF-MAT-01');
+    expect(d.requiresNurseConfirmation).toBe(true);
+  });
+
+  it('RF-MAT-01 fires for pregnant vaginal bleeding', () => {
+    const d = evaluateTriageRules(extraction({ isPregnant: true, symptoms: ['vaginal_bleeding'] }));
+    expect(d.lane).toBe('red_flag');
+    expect(d.firedRules[0].ruleId).toBe('RF-MAT-01');
+  });
+
+  it('RF-MAT-01 does NOT fire for non-pregnant patient with the same symptom codes', () => {
+    const d = evaluateTriageRules(extraction({ isPregnant: false, symptoms: ['severe_headache'] }));
+    expect(d.lane).not.toBe('red_flag');
+    expect(d.firedRules.map((r) => r.ruleId)).not.toContain('RF-MAT-01');
+  });
+
+  it('RF-PED-01 fires for under-5 child with IMCI danger sign', () => {
+    const d = evaluateTriageRules(extraction({ ageYears: 2, symptoms: ['unable_to_feed_drink', 'high_fever'] }));
+    expect(d.lane).toBe('red_flag');
+    expect(d.firedRules.map((r) => r.ruleId)).toContain('RF-PED-01');
+  });
+
+  it('RF-PED-01 fires for under-5 with convulsions', () => {
+    const d = evaluateTriageRules(extraction({ ageYears: 3, symptoms: ['convulsions'] }));
+    expect(d.firedRules.map((r) => r.ruleId)).toContain('RF-PED-01');
+  });
+
+  it('RF-PED-01 fires for infant (<1yr) with ordinary fever', () => {
+    const d = evaluateTriageRules(extraction({ ageYears: 0.5, symptoms: ['fever'] }));
+    expect(d.firedRules.map((r) => r.ruleId)).toContain('RF-PED-01');
+  });
+
+  it('RF-PED-01 does NOT fire for a 6-year-old with ordinary fever', () => {
+    const d = evaluateTriageRules(extraction({ ageYears: 6, symptoms: ['fever', 'malaria_check'] }));
+    expect(d.firedRules.map((r) => r.ruleId)).not.toContain('RF-PED-01');
+    expect(d.lane).toBe('malaria_rdt');
+  });
+
+  it('RF-CARD-01 fires for chest pain / shortness of breath', () => {
+    const d = evaluateTriageRules(extraction({ symptoms: ['chest_pain', 'shortness_of_breath'] }));
+    expect(d.lane).toBe('red_flag');
+    expect(d.firedRules.map((r) => r.ruleId)).toContain('RF-CARD-01');
+  });
+
+  it('RF-CARD-01 fires for fainting/collapse', () => {
+    const d = evaluateTriageRules(extraction({ symptoms: ['fainting_collapse'] }));
+    expect(d.firedRules.map((r) => r.ruleId)).toContain('RF-CARD-01');
+  });
+
+  it('RF-NEURO-01 fires for altered mental state / slurred speech', () => {
+    const d = evaluateTriageRules(extraction({ symptoms: ['sudden_weakness_slurred_speech'] }));
+    expect(d.lane).toBe('red_flag');
+    expect(d.firedRules.map((r) => r.ruleId)).toContain('RF-NEURO-01');
+  });
+
+  it('RF-NEURO-01 fires for convulsions in an adult', () => {
+    const d = evaluateTriageRules(extraction({ ageYears: 40, symptoms: ['convulsions'] }));
+    expect(d.firedRules.map((r) => r.ruleId)).toContain('RF-NEURO-01');
+  });
+
+  it('RF-TRAUMA-01 fires for heavy bleeding or severe burn', () => {
+    for (const s of ['heavy_bleeding', 'severe_burn'] as SymptomCode[]) {
+      const d = evaluateTriageRules(extraction({ symptoms: [s] }));
+      expect(d.lane).toBe('red_flag');
+      expect(d.firedRules.map((r) => r.ruleId)).toContain('RF-TRAUMA-01');
+    }
+  });
+
+  it('RF-VITALS-01 fires for temp >= 39.5°C', () => {
+    const vitals: VitalSigns = { tempC: 40.1 };
+    const d = evaluateTriageRules(extraction({ symptoms: ['fever'], vitals }));
+    expect(d.lane).toBe('red_flag');
+    expect(d.firedRules.map((r) => r.ruleId)).toContain('RF-VITALS-01');
+  });
+
+  it('RF-VITALS-01 fires for severe hypertension and low SpO2', () => {
+    const d1 = evaluateTriageRules(extraction({ symptoms: ['bp_check'], vitals: { systolicBp: 168, diastolicBp: 112 } }));
+    expect(d1.firedRules.map((r) => r.ruleId)).toContain('RF-VITALS-01');
+    const d2 = evaluateTriageRules(extraction({ symptoms: ['fever'], vitals: { spo2: 89 } }));
+    expect(d2.firedRules.map((r) => r.ruleId)).toContain('RF-VITALS-01');
+  });
+
+  it('RF-VITALS-01 does NOT fire for borderline-normal vitals', () => {
+    const d = evaluateTriageRules(extraction({ symptoms: ['fever', 'malaria_check'], vitals: { tempC: 38.2, systolicBp: 128, diastolicBp: 84, spo2: 97 } }));
+    expect(d.firedRules.map((r) => r.ruleId)).not.toContain('RF-VITALS-01');
+    expect(d.lane).toBe('malaria_rdt');
+  });
+});
+
+describe('evaluateTriageRules — fail-safe low-confidence escalation (FS-CONF-01)', () => {
+  it('routes empty symptom parse to nurse_review', () => {
+    const d = evaluateTriageRules(extraction({ symptoms: [], confidence: 0.9 }));
+    expect(d.lane).toBe('nurse_review');
+    expect(d.priority).toBe('review');
+    expect(d.firedRules[0].ruleId).toBe('FS-CONF-01');
+  });
+
+  it('routes confidence below 0.65 to nurse_review even with symptoms', () => {
+    const d = evaluateTriageRules(extraction({ symptoms: ['fever', 'malaria_check'], confidence: 0.42 }));
+    expect(d.lane).toBe('nurse_review');
+    expect(d.firedRules[0].ruleId).toBe('FS-CONF-01');
+  });
+});
+
+describe('evaluateTriageRules — routine cohort assignment', () => {
+  const cases: Array<[string, Partial<IntakeExtraction>, string]> = [
+    ['malaria_rdt', { symptoms: ['fever', 'chills', 'malaria_check'] }, 'malaria_rdt'],
+    ['antenatal (pregnant, no danger signs)', { isPregnant: true, symptoms: ['antenatal_visit'] }, 'antenatal'],
+    ['antenatal (antenatal_visit code)', { symptoms: ['antenatal_visit'] }, 'antenatal'],
+    ['chronic_refill (bp_check)', { symptoms: ['bp_check'] }, 'chronic_refill'],
+    ['chronic_refill (medication_refill)', { symptoms: ['medication_refill'] }, 'chronic_refill'],
+    ['chronic_refill (sugar_check)', { symptoms: ['sugar_check'] }, 'chronic_refill'],
+    ['immunization', { symptoms: ['immunization'] }, 'immunization'],
+    ['wound_dressing', { symptoms: ['wound_dressing'] }, 'wound_dressing'],
+    ['general_consult', { symptoms: ['cough_mild', 'rash_mild'] }, 'general_consult'],
+  ];
+
+  for (const [name, overrides, expectedLane] of cases) {
+    it(`routes ${name} correctly`, () => {
+      const d = evaluateTriageRules(extraction(overrides));
+      expect(d.lane).toBe(expectedLane);
+      expect(d.firedRules.filter((r) => r.ruleId.startsWith('RF-'))).toHaveLength(0);
+    });
+  }
+
+  it('pregnant patient with NO danger signs still batches to antenatal, not red_flag', () => {
+    const d = evaluateTriageRules(extraction({ isPregnant: true, symptoms: ['antenatal_visit'] }));
+    expect(d.lane).toBe('antenatal');
+  });
+
+  it('immunization takes precedence over fever-like routine codes', () => {
+    const d = evaluateTriageRules(extraction({ symptoms: ['immunization', 'fever'] }));
+    expect(d.lane).toBe('immunization');
+  });
+});
