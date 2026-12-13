@@ -57,6 +57,7 @@ body {
   color: var(--ink); font: 500 13.5px var(--font-sans);
   padding: 8px 14px; border-radius: var(--r-ctl); cursor: pointer;
   display: inline-flex; align-items: center; gap: 7px; white-space: nowrap;
+  text-decoration: none;
 }
 .btn:hover { background: #ffffff; }
 .btn:disabled { opacity: 0.45; cursor: not-allowed; }
@@ -269,9 +270,11 @@ textarea.input { resize: vertical; min-height: 84px; line-height: 1.5; }
 }
 
 /* ---------- small screens ---------- */
-@media (max-width: 640px) {
-  .topbar { height: auto; flex-wrap: wrap; padding: 8px 12px; gap: 8px; }
+@media (max-width: 960px) {
+  .topbar { height: auto; flex-wrap: wrap; padding: 8px 14px; gap: 8px; }
   .topbar__tabs { order: 3; flex-basis: 100%; }
+}
+@media (max-width: 640px) {
   .page { padding: 14px 12px; }
   .drawer { top: 0; }
   .metric__value { font-size: 22px; }

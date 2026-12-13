@@ -277,6 +277,8 @@ export default function IntakeKiosk({ onOpenPass }: { onOpenPass?: (token: strin
     clearVitals(); setLlmResult(null); spokenPrefixRef.current = '';
   };
 
+  const hasInput = Boolean(text.trim()) || [tempC, sys, dia, spo2, pulseBpm, respRate].some((v) => v.trim() !== '');
+
   const checkIn = () => {
     const token = clinic.nextToken();
     const lane = effectiveLane;
@@ -409,6 +411,12 @@ export default function IntakeKiosk({ onOpenPass }: { onOpenPass?: (token: strin
         <div>
           <div className="card">
             <div className="section-title">What Clearline Heard</div>
+            {!hasInput ? (
+              <div className="hint" style={{ padding: '10px 0', lineHeight: 1.55 }}>
+                Speak, type what brought the patient in, or click a sample patient on the left.
+                Clearline will highlight warning signs and suggest the right desk.
+              </div>
+            ) : (<>
             <PhraseTrace text={text} active={active} />
             <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 10 }}>
               <span className="badge badge--accent">{LANG_NAME[active.language]}</span>
@@ -436,19 +444,21 @@ export default function IntakeKiosk({ onOpenPass }: { onOpenPass?: (token: strin
               </div>
             )}
             <div className="hint" style={{ marginTop: 6 }}>{active.englishSummary}</div>
+            </>)}
           </div>
 
           <div className="card">
             <div className="section-title">Recommended Desk</div>
-            {decision.firedRules.length > 0
+            {!hasInput && <div className="hint" style={{ marginBottom: 10 }}>Waiting for patient notes — a nurse always confirms before check-in.</div>}
+            {hasInput && (decision.firedRules.length > 0
               ? decision.firedRules.map((r) => (
                   <div className={`rulebox ${r.category === 'safety-fallback' ? 'rulebox--safe' : ''}`} key={r.ruleId}>
                     <div className="rulebox__id">{r.label} <span style={{ opacity: 0.6 }}>({r.ruleId})</span></div>
                     <div style={{ fontSize: 13, marginTop: 2 }}>{r.reason}</div>
                   </div>
                 ))
-              : <div className="rulebox rulebox--safe"><div className="rulebox__id">Routine group</div><div style={{ fontSize: 13 }}>{decision.rationale}</div></div>}
-            <div style={{ display: 'flex', gap: 10, alignItems: 'center', margin: '10px 0', flexWrap: 'wrap' }}>
+              : <div className="rulebox rulebox--safe"><div className="rulebox__id">Routine group</div><div style={{ fontSize: 13 }}>{decision.rationale}</div></div>)}
+            {hasInput && <div style={{ display: 'flex', gap: 10, alignItems: 'center', margin: '10px 0', flexWrap: 'wrap' }}>
               <span className={`badge ${effectiveLane === 'red_flag' ? 'badge--rf' : effectiveLane === 'nurse_review' ? '' : 'badge--live'}`}>
                 → {COHORT_CONFIGS[effectiveLane].label} · {COHORT_CONFIGS[effectiveLane].stationName}
               </span>
@@ -463,8 +473,8 @@ export default function IntakeKiosk({ onOpenPass }: { onOpenPass?: (token: strin
                   <option key={c.id} value={c.id}>Change desk → {c.label}</option>
                 ))}
               </select>
-            </div>
-            <div className="hint" style={{ marginBottom: 10 }}>A nurse always confirms before checking the patient in.</div>
+            </div>}
+            {hasInput && <div className="hint" style={{ marginBottom: 10 }}>A nurse always confirms before checking the patient in.</div>}
             <button className="btn btn--primary" disabled={!text.trim() || Boolean(checkedIn)} onClick={checkIn}>
               Check In Patient
             </button>

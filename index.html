@@ -139,6 +139,8 @@
 @media (max-width: 639px) { .hero { --hgap: 32px; } #proof .rows > li { padding-block: var(--s-2); } #proof .rows__value { font-size: 14px; } }
 
 /* intake split: the lanes diagram's panel height on a phone */
+#intake .panel { --p-h: 440px; }
+@media (max-height: 830px) { #intake .panel { --p-h: clamp(290px, 44svh, 420px); } }
 @media (max-width: 639px) { #intake .panel { --p-h: 280px; } }
 
 /* diagram nodes read as quiet rows, not buttons: flat surface, hairline, no gradient core */
@@ -147,7 +149,7 @@
 
 /* the hero's window keeps --ly-cut-room clear: the sidebar goes under 1280, and on a phone it
    shows only its first row, ending on a whole row */
-@media (max-width: 1279px) {
+@media (max-width: 1360px) {
   .ly-piece--main .d-win__body { grid-template-columns: 1fr; }
   .ly-piece--main .d-side { display: none; }
   .ly-piece--main .d-row:nth-of-type(n+5) { display: none; }
@@ -372,7 +374,7 @@
           <p><a class="link" href="app.html#intake">Try voice check-in</a></p>
         </div>
         <div class="span-6 start-7">
-          <div class="panel" style="--p-h: 440px">
+          <div class="panel">
             <div class="dg" data-diagram>
 <script type="application/json">
 {
