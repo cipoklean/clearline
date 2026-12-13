@@ -453,7 +453,7 @@ export function evaluateTriageRules(extraction: IntakeExtraction): TriageDecisio
     fallbackRules.push({
       ruleId: 'FS-CONF-01',
       category: 'safety-fallback',
-      label: 'Low-confidence escalation',
+      label: 'Unclear intake — nurse check',
       reason:
         symptoms.length === 0
           ? 'No affirmed clinical symptoms extracted; routed to nurse at Triage Desk.'

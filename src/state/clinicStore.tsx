@@ -54,6 +54,8 @@ export function generateEncounterId(): string {
   return `enc-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
 }
 
+const DEFAULT_SEED_EPOCH = 'seed-morning-v1';
+
 function newEpochId(): string {
   return `e${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
 }
@@ -132,7 +134,7 @@ function simToClinic(
     returnWindowMinute: null,
     returnWindowIso: null,
     version: 1,
-    updatedAtMs: Date.now(),
+    updatedAtMs: 0,
   };
   return {
     ...base,
@@ -148,7 +150,7 @@ const SEED_IDS = [
   'p11', 'p12', 'p13', 'p14', 'p15', 'p16', 'p18', 'p25',
 ];
 
-export function seedMorningState(): ClinicState {
+export function seedMorningState(explicitReset = false): ClinicState {
   const now = Date.now();
   const inputs = LAGOS_PHC_MORNING_40.filter((p) => SEED_IDS.includes(p.id));
   const maxArrival = Math.max(...inputs.map((p) => p.arrivalMinute));
@@ -158,7 +160,7 @@ export function seedMorningState(): ClinicState {
       simToClinic(p, new Date(now - (maxArrival - p.arrivalMinute) * 60_000).toISOString(), patients)
     );
   }
-  return { patients, nurseCount: 2, soundEnabled: true, epochId: newEpochId() };
+  return { patients, nurseCount: 2, soundEnabled: true, epochId: explicitReset ? newEpochId() : DEFAULT_SEED_EPOCH };
 }
 
 export function fullRushState(): ClinicState {
@@ -179,7 +181,7 @@ function loadPersisted(): ClinicState | null {
     if (!raw) return null;
     const parsed = JSON.parse(raw) as ClinicState;
     if (!Array.isArray(parsed.patients)) return null;
-    if (!parsed.epochId) parsed.epochId = newEpochId();
+    if (!parsed.epochId) parsed.epochId = DEFAULT_SEED_EPOCH;
     return parsed;
   } catch {
     return null;
@@ -238,28 +240,41 @@ export function playRedFlagChime() {
 // Same-epoch sync: merge patients by id, higher (version, updatedAtMs) wins,
 // so concurrent edits in two tabs never overwrite each other. A different
 // epochId means an explicit reset/load — the newer epoch replaces wholesale.
-function mergeRemote(local: ClinicState, remote: ClinicState): ClinicState {
+function mergeRemote(local: ClinicState, remote: ClinicState): { next: ClinicState; changed: boolean } {
   if (remote.epochId !== local.epochId) {
-    return epochRank(remote.epochId) >= epochRank(local.epochId) ? remote : local;
+    return epochRank(remote.epochId) > epochRank(local.epochId)
+      ? { next: remote, changed: true }
+      : { next: local, changed: false };
   }
+  let changed = false;
   const byId = new Map(local.patients.map((p) => [p.id, p]));
   for (const rp of remote.patients) {
     const lp = byId.get(rp.id);
     if (!lp) {
       byId.set(rp.id, rp);
+      changed = true;
     } else {
       const rv = rp.version ?? 0;
       const lv = lp.version ?? 0;
       if (rv > lv || (rv === lv && (rp.updatedAtMs ?? 0) > (lp.updatedAtMs ?? 0))) {
         byId.set(rp.id, rp);
+        changed = true;
       }
     }
   }
-  return { ...remote, patients: [...byId.values()] };
+  return { next: { ...remote, patients: [...byId.values()] }, changed };
 }
 
 export function ClinicProvider({ children }: { children: React.ReactNode }) {
-  const [state, setState] = useState<ClinicState>(() => loadPersisted() ?? seedMorningState());
+  const [state, setState] = useState<ClinicState>(() => {
+    const persisted = loadPersisted();
+    if (persisted) return persisted;
+    const seeded = seedMorningState(false);
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(seeded));
+    } catch { /* noop */ }
+    return seeded;
+  });
   const [nowMs, setNowMs] = useState(Date.now());
   const [geminiApiKey, setGeminiApiKeyState] = useState<string>(() => {
     try {
@@ -274,7 +289,7 @@ export function ClinicProvider({ children }: { children: React.ReactNode }) {
 
   // live clock tick for wait timers
   useEffect(() => {
-    const t = setInterval(() => setNowMs(Date.now()), 4000);
+    const t = setInterval(() => setNowMs(Date.now()), 15000);
     return () => clearInterval(t);
   }, []);
 
@@ -305,13 +320,7 @@ export function ClinicProvider({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     const apply = (incoming: ClinicState) => {
-      setState((prev) => {
-        const merged = mergeRemote(prev, incoming);
-        try {
-          localStorage.setItem(STORAGE_KEY, JSON.stringify(merged));
-        } catch { /* noop */ }
-        return merged;
-      });
+      setState((prev) => mergeRemote(prev, incoming).next);
     };
     try {
       channelRef.current = new BroadcastChannel(CHANNEL_NAME);
@@ -534,7 +543,7 @@ export function ClinicProvider({ children }: { children: React.ReactNode }) {
     setPatientStatus,
     completeBatch,
     loadFullRush: () => publish(fullRushState()),
-    resetMorning: () => publish(seedMorningState()),
+    resetMorning: () => publish(seedMorningState(true)),
     nextToken,
   }), [state, nowMs, geminiApiKey, publish, nextToken, checkInPatient, callToEmergencyBay,
        markSeen, reassignLane, startBatchSession, acknowledgeCall, setPatientStatus,
