@@ -4,6 +4,7 @@ Multilingual clinic triage and symptom-cohort batching for primary healthcare ce
 
 > Front-desk queues at primary health centres are first-in-first-out: acute cases wait behind routine refills, and every patient sits through each other's one-at-a-time service overhead. Clearline turns that queue into three safe lanes — an emergency bay, batched routine cohorts, and a nurse review lane — so danger signs are seen first and routine care shares its setup costs.
 
+- Live demo: https://clearline-alpha-sable.vercel.app/ (Direct clinic app: https://clearline-alpha-sable.vercel.app/app.html)
 - Track: Zura Hack — Beta Edition, Social Impact / AI & Agents
 - Live app views: Command Board, Voice Intake, FIFO vs Cohort simulator, Patient Return Pass (`app.html`)
 - Safety architecture: deterministic rule engine, confidence fail-safe, nurse confirmation on every assignment
