@@ -12,6 +12,11 @@ function waitMin(p: ClinicPatient, nowMs: number): number {
   return Math.max(0, Math.floor((nowMs - new Date(p.checkedInAtIso).getTime()) / 60000));
 }
 
+function elapsedMin(iso: string | undefined, nowMs: number): number {
+  if (!iso) return 0;
+  return Math.max(0, Math.floor((nowMs - new Date(iso).getTime()) / 60000));
+}
+
 function LaneSelect({ value, onChange }: { value: CohortId; onChange: (l: CohortId) => void }) {
   return (
     <select
@@ -28,14 +33,20 @@ function LaneSelect({ value, onChange }: { value: CohortId; onChange: (l: Cohort
   );
 }
 
-export default function CommandBoard() {
+export default function CommandBoard({ onOpenPass }: { onOpenPass?: (token: string) => void }) {
   const clinic = useClinic();
   const { patients, nowMs } = clinic;
   const [drawerCohort, setDrawerCohort] = useState<CohortId | null>(null);
+  const [drawerSession, setDrawerSession] = useState<string | null>(null);
 
   const waiting = patients.filter((p) => p.status === 'waiting');
   const redFlags = useMemo(
-    () => patients.filter((p) => p.decision.lane === 'red_flag' && (p.status === 'waiting' || p.status === 'batch_called')),
+    () =>
+      patients.filter(
+        (p) =>
+          p.decision.lane === 'red_flag' &&
+          (p.status === 'waiting' || p.status === 'batch_called' || p.status === 'in_session')
+      ),
     [patients]
   );
   const active = patients.filter((p) => p.status === 'batch_called' || p.status === 'in_session');
@@ -50,8 +61,6 @@ export default function CommandBoard() {
     return laneWaiting.length >= cfg.batchTarget || (nowMs - oldest) / 60000 >= cfg.maxWaitCeilingMin;
   });
 
-  // bench hours returned to patients: batch-called/completed cohort patients
-  // release bench time while waiting for their batch (same model as sim).
   const benchSavedMin = patients.reduce((acc, p) => {
     if (p.status === 'completed' || p.status === 'batch_called' || p.status === 'in_session') {
       const calledAt = p.calledAtIso ? new Date(p.calledAtIso).getTime() : nowMs;
@@ -62,21 +71,87 @@ export default function CommandBoard() {
   }, 0);
 
   const openPass = (token: string) => {
-    window.location.hash = 'pass';
-    window.dispatchEvent(new CustomEvent('clearline:open-pass', { detail: token }));
+    if (onOpenPass) {
+      onOpenPass(token);
+    } else {
+      window.location.hash = `pass/${encodeURIComponent(token)}`;
+    }
+  };
+
+  const openDrawerFor = (lane: CohortId, sessionId?: string | null) => {
+    setDrawerCohort(lane);
+    setDrawerSession(sessionId ?? null);
   };
 
   const drawerPatients = drawerCohort
     ? patients
-        .filter((p) => p.decision.lane === drawerCohort && (p.status === 'batch_called' || p.status === 'in_session'))
+        .filter(
+          (p) =>
+            p.decision.lane === drawerCohort &&
+            (p.status === 'batch_called' || p.status === 'in_session') &&
+            (!drawerSession || p.batchSessionId === drawerSession || !p.batchSessionId)
+        )
         .sort((a, b) => a.token.localeCompare(b.token))
     : [];
+  const drawerCheckedIn = drawerPatients.filter((p) => p.status === 'in_session');
+  const activeSessionId = drawerSession ?? drawerPatients.find((p) => p.batchSessionId)?.batchSessionId ?? null;
 
   return (
     <div>
+      {redFlags.length > 0 && (
+        <div className="rf-strip">
+          <div className="rf-strip__head">
+            <span className="rf-strip__title">Red-Flag Priority Escalations</span>
+            <span className="hint">Decision support — Nurse confirms</span>
+          </div>
+          {redFlags.map((p) => {
+            const inBay = p.status === 'in_session';
+            return (
+              <div className="rf-item" key={p.id}>
+                <div className="rf-item__main">
+                  <div>
+                    <span className="rf-item__name">{p.name}</span>{' '}
+                    <button className="badge badge--tok" onClick={() => openPass(p.token)} title="Open patient pass">{p.token}</button>{' '}
+                    {inBay ? (
+                      <span className="badge badge--rf" style={{ fontWeight: 700 }}>In Emergency Bay 1 · Active · {elapsedMin(p.calledAtIso, nowMs)}m</span>
+                    ) : (
+                      <span className="waittag">waiting {waitMin(p, nowMs)}m</span>
+                    )}
+                  </div>
+                  <div className="rf-item__complaint">“{p.rawComplaint}”</div>
+                  <div className="rf-item__summary">{p.englishSummary}</div>
+                  <div style={{ marginTop: 6, display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                    {p.decision.firedRules.map((r) => (
+                      <span key={r.ruleId} className="badge badge--rf" title={r.reason}>
+                        {r.ruleId} · {r.label}
+                      </span>
+                    ))}
+                  </div>
+                </div>
+                <div className="rf-item__actions">
+                  {inBay ? (
+                    <button className="btn btn--danger btn--sm" onClick={() => clinic.markSeen(p.id)}>
+                      Complete Handover
+                    </button>
+                  ) : (
+                    <>
+                      <button className="btn btn--danger btn--sm" onClick={() => clinic.callToEmergencyBay(p.id)}>
+                        Call to Emergency Bay
+                      </button>
+                      <button className="btn btn--sm" onClick={() => clinic.markSeen(p.id)}>Mark Seen</button>
+                    </>
+                  )}
+                  <LaneSelect value={p.decision.lane} onChange={(l) => clinic.reassignLane(p.id, l)} />
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      )}
+
       <div className="metrics">
         <div className={`metric ${redFlags.length ? 'metric--rf' : ''}`}>
-          <div className="metric__label">Red Flags Waiting</div>
+          <div className="metric__label">Red Flags Active</div>
           <div className="metric__value">{redFlags.length}</div>
           <div className="metric__sub">immediate escalation</div>
         </div>
@@ -100,46 +175,11 @@ export default function CommandBoard() {
       <div style={{ display: 'flex', gap: 8, marginBottom: 16, flexWrap: 'wrap' }}>
         <button className="btn btn--primary" onClick={clinic.loadFullRush}>Load Full 40-Patient Rush</button>
         <button className="btn" onClick={clinic.resetMorning}>Reset Morning</button>
+        <a className="btn" href="app.html#display" target="_blank" rel="noreferrer">Open Waiting Room TV</a>
         <span className="hint" style={{ alignSelf: 'center' }}>
           {patients.length} patients · {clinic.nurseCount} nurse{clinic.nurseCount > 1 ? 's' : ''} on duty
         </span>
       </div>
-
-      {redFlags.length > 0 && (
-        <div className="rf-strip">
-          <div className="rf-strip__head">
-            <span className="rf-strip__title">Red-Flag Priority Escalations</span>
-            <span className="hint">Decision support — Nurse confirms</span>
-          </div>
-          {redFlags.map((p) => (
-            <div className="rf-item" key={p.id}>
-              <div className="rf-item__main">
-                <div>
-                  <span className="rf-item__name">{p.name}</span>{' '}
-                  <span className="badge">{p.token}</span>{' '}
-                  <span className="waittag">waiting {waitMin(p, nowMs)}m</span>
-                </div>
-                <div className="rf-item__complaint">“{p.rawComplaint}”</div>
-                <div className="rf-item__summary">{p.englishSummary}</div>
-                <div style={{ marginTop: 6, display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-                  {p.decision.firedRules.map((r) => (
-                    <span key={r.ruleId} className="badge badge--rf" title={r.reason}>
-                      {r.ruleId} · {r.label}
-                    </span>
-                  ))}
-                </div>
-              </div>
-              <div className="rf-item__actions">
-                <button className="btn btn--danger btn--sm" onClick={() => clinic.callToEmergencyBay(p.id)}>
-                  Call to Emergency Bay
-                </button>
-                <button className="btn btn--sm" onClick={() => clinic.markSeen(p.id)}>Mark Seen</button>
-                <LaneSelect value={p.decision.lane} onChange={(l) => clinic.reassignLane(p.id, l)} />
-              </div>
-            </div>
-          ))}
-        </div>
-      )}
 
       <h2 className="section-title">Cohort Lanes</h2>
       <div className="lanes">
@@ -198,12 +238,12 @@ export default function CommandBoard() {
                 <button
                   className="btn btn--sm btn--live"
                   disabled={laneWaiting.length === 0}
-                  onClick={() => { clinic.startBatchSession(lane); setDrawerCohort(lane); }}
+                  onClick={() => openDrawerFor(lane, clinic.startBatchSession(lane))}
                 >
                   {cfg.isBatchable ? 'Start Batch Session' : 'Call Next'}
                 </button>
                 {laneActive.length > 0 && (
-                  <button className="btn btn--sm" onClick={() => setDrawerCohort(lane)}>
+                  <button className="btn btn--sm" onClick={() => openDrawerFor(lane)}>
                     Checklist ({laneActive.length})
                   </button>
                 )}
@@ -218,9 +258,10 @@ export default function CommandBoard() {
           <div className="drawer__head">
             <div>
               <strong>{COHORT_CONFIGS[drawerCohort].label}</strong>
-              <div className="hint">{COHORT_CONFIGS[drawerCohort].stationName} — check off patients as they arrive</div>
+              {activeSessionId && <span className="badge mono" style={{ marginLeft: 8 }}>Batch {activeSessionId}</span>}
+              <div className="hint">{COHORT_CONFIGS[drawerCohort].stationName} — {drawerCheckedIn.length} / {drawerPatients.length} arrived</div>
             </div>
-            <button className="btn btn--sm btn--ghost" onClick={() => setDrawerCohort(null)}>✕</button>
+            <button className="btn btn--sm btn--ghost" onClick={() => { setDrawerCohort(null); setDrawerSession(null); }}>✕</button>
           </div>
           <div className="drawer__list">
             {drawerPatients.length === 0 && <span className="hint">No patients called in this cohort.</span>}
@@ -231,20 +272,44 @@ export default function CommandBoard() {
                   checked={p.status === 'in_session' || p.status === 'completed'}
                   onChange={(e) => clinic.setPatientStatus(p.id, e.target.checked ? 'in_session' : 'batch_called')}
                 />
-                <span className="mono" style={{ fontWeight: 500 }}>{p.token}</span>
-                <span style={{ flex: 1 }}>{p.name}</span>
+                <button
+                  className="mono"
+                  style={{ fontWeight: 700, fontSize: 20, border: 'none', background: 'none', cursor: 'pointer', padding: 0, color: 'inherit' }}
+                  onClick={(e) => { e.preventDefault(); openPass(p.token); }}
+                  title="Open patient pass"
+                >
+                  {p.token}
+                </button>
+                <span style={{ flex: 1 }}>
+                  {p.name}
+                  {p.patientAcknowledgedAtIso && <span className="ackpill">On their way ✓</span>}
+                </span>
                 <button className="btn btn--sm" onClick={(e) => { e.preventDefault(); clinic.markSeen(p.id); }}>Done</button>
               </label>
             ))}
           </div>
-          <button
-            className="btn btn--primary"
-            style={{ marginTop: 12, justifyContent: 'center' }}
-            disabled={drawerPatients.length === 0}
-            onClick={() => { clinic.completeBatch(drawerCohort); setDrawerCohort(null); }}
-          >
-            Complete Batch
-          </button>
+          <div style={{ display: 'flex', gap: 8, marginTop: 12, flexWrap: 'wrap' }}>
+            <button
+              className="btn btn--primary"
+              disabled={drawerPatients.length === 0}
+              onClick={() => { clinic.completeBatch(drawerCohort, { sessionId: activeSessionId ?? undefined, onlyCheckedIn: true }); setDrawerCohort(null); setDrawerSession(null); }}
+            >
+              Complete Checked-In ({drawerCheckedIn.length})
+            </button>
+            <button
+              className="btn"
+              disabled={drawerPatients.length === 0}
+              onClick={() => { clinic.completeBatch(drawerCohort, { sessionId: activeSessionId ?? undefined, onlyCheckedIn: false }); setDrawerCohort(null); setDrawerSession(null); }}
+            >
+              Complete All Called ({drawerPatients.length})
+            </button>
+            <a className="btn btn--sm" href="app.html#display" target="_blank" rel="noreferrer" style={{ alignSelf: 'center' }}>
+              Open Waiting Room TV
+            </a>
+          </div>
+          <div className="hint" style={{ marginTop: 8 }}>
+            "Complete Checked-In" marks arrived patients done and returns no-show tokens to waiting.
+          </div>
         </div>
       )}
     </div>

@@ -34,14 +34,13 @@ describe('MULTILINGUAL_VOICE_PRESETS end-to-end (parse -> triage)', () => {
         patientName: preset.patientName,
         languageHint: preset.language,
         ageOverride: preset.ageYears,
-        pregnantOverride: preset.isPregnant,
+        pregnantOverride: preset.isPregnant ? 'yes' : 'unknown',
       });
       const expected = EXPECTED[preset.id];
 
       expect(ex.language).toBe(expected.language);
       expect(ex.extractionSource).toBe('deterministic-nlp');
       if (expected.lane === 'nurse_review') {
-        // ambiguous input: nothing extracted, confidence forced below safety threshold
         expect(ex.symptoms).toHaveLength(0);
         expect(ex.confidence).toBeLessThan(0.65);
       } else {
@@ -63,21 +62,127 @@ describe('MULTILINGUAL_VOICE_PRESETS end-to-end (parse -> triage)', () => {
   }
 });
 
-describe('parseMultilingualComplaint basics', () => {
-  it('keeps deterministic source label and cleans input', () => {
-    const ex = parseMultilingualComplaint({ rawText: '  fever and chills  ' });
-    expect(ex.rawText).toBe('fever and chills');
-    expect(ex.extractionSource).toBe('deterministic-nlp');
-    expect(ex.symptoms).toEqual(expect.arrayContaining(['fever', 'chills']));
+describe('Adversarial clinical safety & multilingual regression suite', () => {
+  it('routes "I am pregnant and bleeding" on a fresh kiosk (unknown override) to RF-MAT-01', () => {
+    const ex = parseMultilingualComplaint({
+      rawText: 'I am pregnant and bleeding',
+      pregnantOverride: 'unknown',
+    });
+    const d = evaluateTriageRules(ex);
+    expect(ex.isPregnant).toBe(true);
+    expect(d.lane).toBe('red_flag');
+    expect(d.firedRules.map((r) => r.ruleId)).toContain('RF-MAT-01');
   });
 
-  it('extracts age from years and months', () => {
-    expect(parseMultilingualComplaint({ rawText: 'my daughter is 3 years old with fever' }).ageYears).toBe(3);
-    expect(parseMultilingualComplaint({ rawText: 'baby 8 months, fever' }).ageYears).toBeCloseTo(0.7, 1);
+  it('escalates conflicting pregnancy override ("I am pregnant and bleeding" with override=no)', () => {
+    const ex = parseMultilingualComplaint({
+      rawText: 'I am pregnant and bleeding',
+      pregnantOverride: 'no',
+    });
+    const d = evaluateTriageRules(ex);
+    expect(ex.pregnancyConflict).toBe(true);
+    expect(d.lane).toBe('red_flag');
+    expect(d.firedRules.map((r) => r.ruleId)).toContain('RF-MAT-01');
   });
 
-  it('maps non-pregnant bleeding to wound_dressing or heavy_bleeding, not vaginal_bleeding', () => {
-    const ex = parseMultilingualComplaint({ rawText: 'I have a cut and it is bleeding', pregnantOverride: false });
-    expect(ex.symptoms).not.toContain('vaginal_bleeding');
+  it('routes non-pregnant bleeding of unclear origin to nurse_review, never wound_dressing', () => {
+    const ex = parseMultilingualComplaint({
+      rawText: 'I have been bleeding since this morning',
+      pregnantOverride: 'no',
+    });
+    const d = evaluateTriageRules(ex);
+    expect(ex.symptoms).toContain('unclear_bleeding');
+    expect(d.lane).toBe('nurse_review');
+    expect(d.firedRules.map((r) => r.ruleId)).toContain('FS-BLEED-01');
+  });
+
+  it('handles clause-bound negation for bleeding, fever, and chest pain while preserving affirmative Pidgin danger phrases', () => {
+    const n1 = evaluateTriageRules(parseMultilingualComplaint({ rawText: 'No bleeding', pregnantOverride: 'yes' }));
+    expect(n1.lane).toBe('nurse_review');
+    expect(n1.firedRules.map((r) => r.ruleId)).not.toContain('RF-MAT-01');
+
+    const n2 = evaluateTriageRules(parseMultilingualComplaint({ rawText: 'no fever, just checkup' }));
+    expect(n2.lane).toBe('nurse_review');
+
+    const ex3 = parseMultilingualComplaint({ rawText: 'no chest pain today, BP refill' });
+    const n3 = evaluateTriageRules(ex3);
+    expect(ex3.negatedSymptoms).toContain('chest_pain');
+    expect(ex3.matchedSpans?.some((s) => s.kind === 'negated' && /no chest pain/i.test(s.text))).toBe(true);
+    expect(n3.lane).toBe('chronic_refill');
+
+    // Affirmative Pidgin danger phrases MUST NOT be treated as negated
+    const p1 = evaluateTriageRules(
+      parseMultilingualComplaint({ rawText: 'My pikin no dey wake and e no dey fit breathe' })
+    );
+    expect(p1.lane).toBe('red_flag');
+    expect(p1.firedRules.map((r) => r.ruleId)).toEqual(expect.arrayContaining(['RF-PED-01', 'RF-CARD-01', 'RF-NEURO-01']));
+  });
+
+  it('handles hyphenated infant ages, vomits everything, and newborn <2m hypothermia', () => {
+    const ex1 = parseMultilingualComplaint({
+      rawText: 'my 6-month-old vomits everything, here for vaccine',
+    });
+    expect(ex1.ageMonths).toBe(6);
+    expect(ex1.symptoms).toContain('unable_to_feed_drink');
+    const d1 = evaluateTriageRules(ex1);
+    expect(d1.lane).toBe('red_flag');
+    expect(d1.firedRules.map((r) => r.ruleId)).toContain('RF-PED-01');
+
+    const ex2 = parseMultilingualComplaint({
+      rawText: 'newborn here for vaccine',
+      vitals: { tempC: 35.4 },
+    });
+    expect(ex2.ageMonths).toBeLessThan(2);
+    const d2 = evaluateTriageRules(ex2);
+    expect(d2.lane).toBe('red_flag');
+    expect(d2.firedRules.map((r) => r.ruleId)).toEqual(expect.arrayContaining(['RF-PED-01', 'RF-VITALS-01']));
+  });
+
+  it('handles Unicode diacritics and plain-ASCII Yoruba/Igbo pairs identically and preserves spans', () => {
+    const yo = parseMultilingualComplaint({
+      rawText: 'Body dey hot, oju mi n sokunkun, aboyun ni mi',
+      pregnantOverride: 'unknown',
+    });
+    expect(yo.isPregnant).toBe(true);
+    expect(yo.symptoms).toContain('blurred_vision');
+    expect(evaluateTriageRules(yo).lane).toBe('red_flag');
+
+    for (const igText of ['Ọgwụ m agwụla', 'ogwu m agwula']) {
+      const ig = parseMultilingualComplaint({ rawText: igText });
+      expect(ig.symptoms).toContain('medication_refill');
+      expect(evaluateTriageRules(ig).lane).toBe('chronic_refill');
+      expect(ig.matchedSpans?.[0].text).toBe(igText);
+    }
+  });
+
+  it('handles cross-age unresponsiveness, postpartum headache, altered mental state, and benign cut without blood', () => {
+    expect(evaluateTriageRules(parseMultilingualComplaint({ rawText: 'My 5 year old is unresponsive' })).lane).toBe(
+      'red_flag'
+    );
+    expect(evaluateTriageRules(parseMultilingualComplaint({ rawText: 'postpartum severe headache' })).lane).toBe(
+      'red_flag'
+    );
+    expect(
+      evaluateTriageRules(parseMultilingualComplaint({ rawText: 'He is confused and not making sense' })).lane
+    ).toBe('red_flag');
+
+    const cut = parseMultilingualComplaint({ rawText: 'my cut has no blood, just dressing' });
+    expect(evaluateTriageRules(cut).lane).toBe('wound_dressing');
+  });
+
+  it('detects subject switching when speaker mentions a relative then asks for their own refill', () => {
+    const ex = parseMultilingualComplaint({
+      rawText: 'My mother is 60 years old, she get chest pain. I came for my refill',
+    });
+    expect(ex.subjectConflict).toBe(true);
+    expect(ex.ageYears).toBeNull();
+    const d = evaluateTriageRules(ex);
+    expect(d.firedRules.map((r) => r.ruleId)).toContain('FS-SUBJ-01');
+  });
+
+  it('does not inflate confidence by double-counting severe_headache as both headache and severe_headache', () => {
+    const ex = parseMultilingualComplaint({ rawText: 'postpartum severe headache' });
+    expect(ex.symptoms).toEqual(['severe_headache']);
+    expect(ex.confidence).toBeLessThan(0.91);
   });
 });

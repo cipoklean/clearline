@@ -6,7 +6,7 @@ Multilingual clinic triage and symptom-cohort batching for primary healthcare ce
 
 - Live demo: https://clearline-alpha-sable.vercel.app/ (Direct clinic app: https://clearline-alpha-sable.vercel.app/app.html)
 - Track: Zura Hack — Beta Edition, Social Impact / AI & Agents
-- Live app views: Command Board, Voice Intake, FIFO vs Cohort simulator, Patient Return Pass (`app.html`)
+- Live app views: Command Board, Voice Intake, FIFO vs Cohort simulator, Patient Return Pass, Waiting-Room TV display (`app.html`)
 - Safety architecture: deterministic rule engine, confidence fail-safe, nurse confirmation on every assignment
 
 ## Why This Matters
@@ -61,13 +61,14 @@ In a FIFO line, each of those patients pays the full solo service time — and a
 | --- | --- |
 | `src/engine/triageRules.ts` | The 6 deterministic red-flag rules, routine cohort routing, `COHORT_CONFIGS` station/batch parameters |
 | `src/engine/multilingualIntake.ts` | Pidgin/Yoruba/Hausa/Igbo/English phrase extraction, confidence scoring, optional Gemini 2.5 Flash hook |
-| `src/engine/cohortScheduler.ts` | Discrete-event simulator: FIFO vs Clearline cohort batching on the same arrival stream |
+| `src/engine/cohortScheduler.ts` | Discrete-event simulator: standard FIFO vs emergency-first FIFO vs Clearline cohort batching on the same arrival stream |
 | `src/engine/presets.ts` | 6 multilingual voice presets + the 40-patient Lagos PHC morning stream |
-| `src/state/clinicStore.tsx` | Shared board state, `BroadcastChannel` + `localStorage` cross-tab sync, Web Audio chimes |
-| `src/app/CommandBoard.tsx` | Metrics strip, pinned red-flag escalations with rule IDs, cohort lanes, batch checklist drawer |
-| `src/app/IntakeKiosk.tsx` | Mic + typed intake, desk vitals, 6 one-click presets, live two-layer safety inspector |
-| `src/app/ProofSimulator.tsx` | Live FIFO vs cohort playback (play/pause/speed/scrub/jump), computed delta cards, assumptions table |
-| `src/app/PatientPass.tsx` | Token pass card with live status flip, printable paper slip, SMS preview, `?pass=` deep link |
+| `src/state/clinicStore.tsx` | Shared board state, versioned/epoch cross-tab merge via `BroadcastChannel` + `localStorage`, Web Audio chimes with mute enforcement |
+| `src/app/CommandBoard.tsx` | Metrics strip, pinned red-flag escalations (including in-session handover), cohort lanes, batch-session checklist with synchronized patient acknowledgment |
+| `src/app/IntakeKiosk.tsx` | Mic + typed intake, 3-state pregnancy + postpartum controls, full desk vitals, Phrase-to-Rule live trace, live two-layer safety inspector |
+| `src/app/ProofSimulator.tsx` | Live 3-arm playback (play/pause/speed/scrub/jump), paired queue-timeline Gantt, honest 3-way baseline, computed delta cards, assumptions table |
+| `src/app/PatientPass.tsx` | Token pass card with live status flip, "I'm on my way" acknowledgment, scannable QR paper slip, SMS preview, `?pass=` patient-scoped link |
+| `src/app/WaitingRoomDisplay.tsx` | Privacy-safe `#display` wallboard — called tokens + stations only, no names or complaints |
 | `index.html` | Static landing page built on the `design-taste-frontend` kit (hero collage, lanes diagram, iris-opens moment, FAQ, closing CTA) |
 
 ## Try It in 5 Minutes
@@ -83,18 +84,26 @@ In a FIFO line, each of those patients pays the full solo service time — and a
 1. Clearline never diagnoses. It normalizes complaints and applies explicit, auditable red-flag rules as decision support; a nurse confirms, overrides, or escalates every assignment.
 2. The six clinical rules are deterministic and inspectable — each escalation on the board shows its exact rule ID (e.g. `RF-PED-01`) and plain-English rationale.
 3. Any extraction under 65% confidence — or one with no recognized symptom — routes to the Nurse Manual Review lane, never to a routine batch.
-4. Patients without smartphones are included: check-in prints a paper token slip, and the batch call maps to a 140-character SMS on a basic phone.
-5. Local-first: rules, extraction, scheduling, and tab sync run in the browser. A Gemini 2.5 Flash key is an optional Layer-1 booster stored in `sessionStorage` only; intake audio never leaves the kiosk.
+4. Patients without smartphones are included: check-in prints a paper token slip with a scannable QR to the live pass, the waiting-room TV shows tokens only (no names or complaints), and the batch call maps to a 140-character SMS on a basic phone.
+5. Nurse Manual Review and general-consult patients are always told to stay at their desk — only routine batchable cohorts get a fixed "step out" return window locked at check-in.
+6. Local-first: rules, extraction, scheduling, and tab sync run in the browser. A Gemini 2.5 Flash key is an optional Layer-1 booster stored in `sessionStorage` only; typed complaints never leave the kiosk (browser speech recognition may route mic audio through the browser vendor — noted on the mic button).
 
 ## Engineering Highlights (Verified)
 
-- `pnpm test`: **48/48** Vitest cases pass across `triageRules`, `multilingualIntake`, `cohortScheduler`.
+- `pnpm test`: **59/59** Vitest cases pass across `triageRules`, `multilingualIntake`, `cohortScheduler`.
 - `pnpm exec tsc --noEmit`: **0** TypeScript errors.
-- `runClinicSimulation(LAGOS_PHC_MORNING_40, 2, 8)` — same 40-patient Lagos PHC morning, both disciplines:
-  - Median wait `77.5 min` → `39.0 min` (**−49.7%**)
-  - Red-flag median wait `94 min` → `13 min` (max `111` → `17`)
-  - `18.9` patient-hours of bench wait returned before noon
-  - Cleared by noon `37/40` → `40/40` across `10` dispatched batches
+- `runClinicSimulation(LAGOS_PHC_MORNING_40, 2, 8)` — the same 40-patient Lagos PHC morning, three disciplines compared honestly:
+
+  | Metric | Standard FIFO | Emergency-First FIFO | Clearline Cohorts |
+  | --- | --- | --- | --- |
+  | Median wait | 91.5 min | 98.5 min | **45.0 min (−50.8%)** |
+  | Red-flag median (max) | 108 (132) min | 8 (9) min | **7 (17) min** |
+  | Total bench wait | 55.9 h | 56.9 h | **29.8 h** |
+  | Cleared by noon | 35 / 40 | 34 / 40 | **40 / 40 in 8 batches** |
+  | Shift makespan | 281 min | 283 min | **179 min** |
+
+  - `26.0` patient-hours of wait saved vs FIFO, plus `16.3 h` off-bench return-pass allowance.
+  - Emergency-first FIFO protects red flags alone but makes the bench wait *worse* (98.5 vs 91.5 min median); only cohorting does both.
 - Landing page (`index.html`) passes the `design-taste-frontend` suite: `gate.mjs` **GATE: PASS**, `copy-lint` **0 FAIL / 0 WARN**, `consistency` **0 FAIL** at 5 widths, `perf.mjs` **0 FAIL / 0 WARN** (CLS 0.002).
 
 ## Repository Structure
@@ -125,7 +134,8 @@ clearline/
       ├─ CommandBoard.tsx
       ├─ IntakeKiosk.tsx
       ├─ ProofSimulator.tsx
-      └─ PatientPass.tsx
+      ├─ PatientPass.tsx
+      └─ WaitingRoomDisplay.tsx
 ```
 
 ## Local Development & Verification

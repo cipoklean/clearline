@@ -1,11 +1,12 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import { useClinic } from '../state/clinicStore';
 import CommandBoard from './CommandBoard';
 import IntakeKiosk from './IntakeKiosk';
 import ProofSimulator from './ProofSimulator';
 import PatientPass from './PatientPass';
+import WaitingRoomDisplay from './WaitingRoomDisplay';
 
-type View = 'board' | 'intake' | 'simulator' | 'pass';
+type View = 'board' | 'intake' | 'simulator' | 'pass' | 'display';
 
 const TABS: Array<{ id: View; label: string }> = [
   { id: 'board', label: 'Command Board' },
@@ -14,13 +15,23 @@ const TABS: Array<{ id: View; label: string }> = [
   { id: 'pass', label: 'Patient Pass' },
 ];
 
-function viewFromHash(): View {
-  const h = window.location.hash.replace('#', '');
-  return (['board', 'intake', 'simulator', 'pass'] as View[]).includes(h as View) ? (h as View) : 'board';
+function passTokenFromUrl(): string {
+  const q = new URLSearchParams(window.location.search).get('pass');
+  if (q) return q;
+  const m = /^#pass\/(.+)$/.exec(window.location.hash);
+  return m ? decodeURIComponent(m[1]) : '';
 }
 
-function passTokenFromUrl(): string | null {
-  return new URLSearchParams(window.location.search).get('pass');
+function isPatientLink(): boolean {
+  return Boolean(new URLSearchParams(window.location.search).get('pass'));
+}
+
+function viewFromHash(): View {
+  const h = window.location.hash.replace('#', '');
+  if (h.startsWith('pass/')) return 'pass';
+  return (['board', 'intake', 'simulator', 'pass', 'display'] as View[]).includes(h as View)
+    ? (h as View)
+    : 'board';
 }
 
 function ArcMark() {
@@ -64,11 +75,16 @@ function SettingsModal({ onClose }: { onClose: () => void }) {
 
 export default function App() {
   const [view, setView] = useState<View>(() => (passTokenFromUrl() ? 'pass' : viewFromHash()));
+  const [selectedPassToken, setSelectedPassToken] = useState<string>(() => passTokenFromUrl());
   const [settingsOpen, setSettingsOpen] = useState(false);
-  const passToken = passTokenFromUrl();
+  const patientLinkMode = isPatientLink();
 
   useEffect(() => {
-    const onHash = () => setView(viewFromHash());
+    const onHash = () => {
+      setView(viewFromHash());
+      const tok = passTokenFromUrl();
+      if (tok) setSelectedPassToken(tok);
+    };
     window.addEventListener('hashchange', onHash);
     return () => window.removeEventListener('hashchange', onHash);
   }, []);
@@ -78,6 +94,20 @@ export default function App() {
     setView(v);
   };
 
+  const openPass = useCallback((token: string) => {
+    setSelectedPassToken(token);
+    window.location.hash = `pass/${encodeURIComponent(token)}`;
+    setView('pass');
+  }, []);
+
+  const backToBoard = useCallback(() => {
+    nav('board');
+  }, []);
+
+  if (view === 'display') {
+    return <WaitingRoomDisplay />;
+  }
+
   return (
     <>
       <header className="topbar">
@@ -85,28 +115,44 @@ export default function App() {
           <ArcMark />
           Clearline
         </a>
-        <nav className="topbar__tabs">
-          {TABS.map((t) => (
-            <button
-              key={t.id}
-              className={`tab ${view === t.id ? 'tab--active' : ''}`}
-              onClick={() => nav(t.id)}
-            >
-              {t.label}
-            </button>
-          ))}
-        </nav>
+        {!patientLinkMode && (
+          <nav className="topbar__tabs">
+            {TABS.map((t) => (
+              <button
+                key={t.id}
+                className={`tab ${view === t.id ? 'tab--active' : ''}`}
+                onClick={() => nav(t.id)}
+              >
+                {t.label}
+              </button>
+            ))}
+          </nav>
+        )}
         <div className="topbar__right">
-          <a className="tab" href="./">← Overview</a>
-          <button className="btn btn--sm" onClick={() => setSettingsOpen(true)}>Settings</button>
+          {patientLinkMode ? (
+            <a className="tab" href="app.html">Staff Board</a>
+          ) : (
+            <>
+              <a className="tab" href="app.html#display" target="_blank" rel="noreferrer">Waiting Room TV</a>
+              <a className="tab" href="./">← Overview</a>
+              <button className="btn btn--sm" onClick={() => setSettingsOpen(true)}>Settings</button>
+            </>
+          )}
         </div>
       </header>
 
       <main className={`page ${view === 'simulator' ? 'page--wide' : ''}`}>
-        {view === 'board' && <CommandBoard />}
-        {view === 'intake' && <IntakeKiosk />}
+        {view === 'board' && <CommandBoard onOpenPass={openPass} />}
+        {view === 'intake' && <IntakeKiosk onOpenPass={openPass} />}
         {view === 'simulator' && <ProofSimulator />}
-        {view === 'pass' && <PatientPass initialToken={passToken} />}
+        {view === 'pass' && (
+          <PatientPass
+            token={selectedPassToken}
+            isPatientLinkMode={patientLinkMode}
+            onSelectToken={openPass}
+            onBackToBoard={backToBoard}
+          />
+        )}
       </main>
 
       {settingsOpen && <SettingsModal onClose={() => setSettingsOpen(false)} />}

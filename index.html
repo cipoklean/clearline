@@ -241,7 +241,7 @@
     <div class="wrap"><div class="hero-text grid hero__grid">
       <div class="hero__text span-5">
         <h1 id="hero-h">Clinic cohort triage for primary health</h1>
-        <p class="hero__lead">Clearline screens walk-ins in five Nigerian languages, escalates danger signs by hard clinical rules, and batches routine care into 20-minute cohorts. Cuts median wait from 77.5 to 39 minutes.</p>
+        <p class="hero__lead">Clearline screens walk-ins in five Nigerian languages, escalates danger signs by hard clinical rules, and batches routine care into 20-minute cohorts. Cuts median wait from 91.5 to 45 minutes.</p>
         <div class="btn-row">
           <a class="btn btn--primary" href="app.html">Open live clinic<svg class="m-arrow" viewBox="0 0 12 12" aria-hidden="true"><path class="m-arrow__stem" d="M1 6h8"/><path class="m-arrow__head" d="M4.5 2.5 8 6l-3.5 3.5"/></svg></a>
           <a class="btn btn--secondary" href="app.html#simulator">Run morning proof</a>
@@ -399,13 +399,13 @@
     <div class="wrap">
       <div class="section-head">
         <h2 id="proof-h">The Clearline simulator on forty morning arrivals</h2>
-        <p class="t-lead">The same 40-patient Lagos clinic morning run across two nurses returns 18.9 patient-hours before noon.</p>
+        <p class="t-lead">The same 40-patient Lagos clinic morning run across two nurses saves 26.0 patient-hours of waiting.</p>
       </div>
       <ul class="rows">
-        <li><span class="rows__name">Median patient wait</span><span class="rows__value">77.5&nbsp;min FIFO to 39.0&nbsp;min Clearline</span></li>
-        <li><span class="rows__name">Red-flag wait to nurse</span><span class="rows__value">94&nbsp;min FIFO to 13&nbsp;min Clearline</span></li>
-        <li><span class="rows__name">Patients cleared by noon</span><span class="rows__value">37 of 40 FIFO to 40 of 40 in 10&nbsp;batches</span></li>
-        <li><span class="rows__name">Morning shift duration</span><span class="rows__value">256&nbsp;min FIFO to 176&nbsp;min Clearline</span></li>
+        <li><span class="rows__name">Median patient wait</span><span class="rows__value">91.5&nbsp;min FIFO to 45.0&nbsp;min Clearline</span></li>
+        <li><span class="rows__name">Red-flag wait to nurse</span><span class="rows__value">108&nbsp;min FIFO to 7&nbsp;min Clearline</span></li>
+        <li><span class="rows__name">Patients cleared by noon</span><span class="rows__value">35 of 40 FIFO to 40 of 40 in 8&nbsp;batches</span></li>
+        <li><span class="rows__name">Morning shift duration</span><span class="rows__value">281&nbsp;min FIFO to 179&nbsp;min Clearline</span></li>
       </ul>
       <p><a class="link" href="app.html#simulator">Inspect the morning simulation</a></p>
     </div>
@@ -434,7 +434,7 @@
             <div class="faq__item"><h3>Does Clearline diagnose patients?</h3><p>No. Deterministic rules flag danger signs; a nurse confirms or overrides each call.</p></div>
             <div class="faq__item"><h3>What does Clearline do with unclear speech?</h3><p>Under 65% confidence it routes to Nurse Manual Review, not any batch.</p></div>
             <div class="faq__item"><h3>Do patients need a smartphone for Clearline?</h3><p>No. Front desk staff print a paper token slip at check-in and send a 140-character SMS return alert when the batch opens.</p></div>
-            <div class="faq__item"><h3>Can a Clearline cohort wait too long?</h3><p>No. At a lane's 20-minute ceiling the batch runs at whatever size it has.</p></div>
+            <div class="faq__item"><h3>Can a Clearline cohort wait too long?</h3><p>At a lane's 20-minute eligibility ceiling the cohort becomes ready to run at whatever size it has, preventing small lanes from starving.</p></div>
             <div class="faq__item"><h3>Does Clearline need an API key?</h3><p>No. Everything runs in the browser; a Gemini key is an optional booster.</p></div>
           </div>
         </div>

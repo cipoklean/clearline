@@ -1,12 +1,20 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { useClinic } from '../state/clinicStore';
+import { useClinic, generateEncounterId } from '../state/clinicStore';
 import {
   extractWithOptionalGemini,
   parseMultilingualComplaint,
 } from '../engine/multilingualIntake';
 import { evaluateTriageRules, COHORT_CONFIGS } from '../engine/triageRules';
 import { MULTILINGUAL_VOICE_PRESETS } from '../engine/presets';
-import { ClinicPatient, CohortId, IntakeExtraction, SupportedLanguage } from '../engine/types';
+import {
+  ClinicPatient,
+  CohortId,
+  IntakeExtraction,
+  MatchedSpan,
+  PregnancyStatus,
+  SupportedLanguage,
+  VitalSigns,
+} from '../engine/types';
 
 const LANGS: Array<{ id: SupportedLanguage | 'auto'; label: string }> = [
   { id: 'auto', label: 'Auto-detect' },
@@ -21,6 +29,10 @@ const LANG_NAME: Record<SupportedLanguage, string> = {
   en: 'English', pcm: 'Nigerian Pidgin', yo: 'Yoruba', ha: 'Hausa', ig: 'Igbo',
 };
 
+const SPEECH_LANG: Record<SupportedLanguage | 'auto', string> = {
+  auto: 'en-NG', en: 'en-NG', pcm: 'en-NG', yo: 'yo-NG', ha: 'ha-NG', ig: 'ig-NG',
+};
+
 type SpeechRecognitionType = {
   continuous: boolean;
   interimResults: boolean;
@@ -29,7 +41,7 @@ type SpeechRecognitionType = {
   stop: () => void;
   onresult: ((e: { results: ArrayLike<ArrayLike<{ transcript: string }> & { isFinal?: boolean }> }) => void) | null;
   onend: (() => void) | null;
-  onerror: (() => void) | null;
+  onerror: ((e: { error?: string }) => void) | null;
 };
 
 function getSpeechRecognition(): (new () => SpeechRecognitionType) | null {
@@ -37,11 +49,73 @@ function getSpeechRecognition(): (new () => SpeechRecognitionType) | null {
   return (w.SpeechRecognition ?? w.webkitSpeechRecognition ?? null) as (new () => SpeechRecognitionType) | null;
 }
 
-export default function IntakeKiosk() {
+// Split the raw complaint into annotated segments using matchedSpans
+// (non-overlapping, sorted by offset).
+function buildTraceSegments(text: string, spans: MatchedSpan[] | undefined) {
+  const segs: Array<{ text: string; span?: MatchedSpan }> = [];
+  if (!spans?.length) return segs;
+  const sorted = [...spans]
+    .filter((s) => s.end > s.start && s.start < text.length)
+    .sort((a, b) => a.start - b.start);
+  let cursor = 0;
+  for (const s of sorted) {
+    const start = Math.max(s.start, cursor);
+    const end = Math.min(s.end, text.length);
+    if (end <= start) continue;
+    if (start > cursor) segs.push({ text: text.slice(cursor, start) });
+    segs.push({ text: text.slice(start, end), span: s });
+    cursor = end;
+  }
+  if (cursor < text.length) segs.push({ text: text.slice(cursor) });
+  return segs;
+}
+
+function PhraseTrace({ text, active }: { text: string; active: IntakeExtraction }) {
+  const segs = useMemo(
+    () => buildTraceSegments(text, active.matchedSpans),
+    [text, active.matchedSpans]
+  );
+  if (!text.trim()) return null;
+  const conflictNote =
+    active.subjectNote ||
+    (active.pregnancyConflict ? 'Pregnancy status conflicts with the typed complaint — confirm with the patient before check-in.' : '');
+  return (
+    <div className="trace-box">
+      <div className="trace-box__title">Phrase-to-Rule Trace</div>
+      <div className="trace-text">
+        {segs.length === 0 && <span className="hint">{text}</span>}
+        {segs.map((seg, i) =>
+          seg.span ? (
+            <span key={i} className={`trace-span trace-span--${seg.span.kind}`} title={seg.span.label}>
+              {seg.text}
+              {seg.span.kind === 'danger' && seg.span.ruleHint && (
+                <sup className="trace-tag">{seg.span.ruleHint}</sup>
+              )}
+              {seg.span.kind === 'negated' && <sup className="trace-pill">denied</sup>}
+            </span>
+          ) : (
+            <span key={i}>{seg.text}</span>
+          )
+        )}
+      </div>
+      <div className="trace-legend">
+        <span><span className="trace-span trace-span--danger">Crimson</span> = danger sign</span>
+        <span><span className="trace-span trace-span--routine">Sage</span> = routine cohort</span>
+        <span><span className="trace-span trace-span--negated">Strikethrough</span> = denied/negated</span>
+      </div>
+      {conflictNote && (
+        <div className="trace-conflict">⚠ {conflictNote}</div>
+      )}
+    </div>
+  );
+}
+
+export default function IntakeKiosk({ onOpenPass }: { onOpenPass?: (token: string) => void }) {
   const clinic = useClinic();
   const [name, setName] = useState('');
   const [age, setAge] = useState('');
-  const [pregnant, setPregnant] = useState(false);
+  const [pregnancyStatus, setPregnancyStatus] = useState<PregnancyStatus>('unknown');
+  const [postpartum, setPostpartum] = useState(false);
   const [lang, setLang] = useState<SupportedLanguage | 'auto'>('auto');
   const [text, setText] = useState('');
   const [vitalsOpen, setVitalsOpen] = useState(false);
@@ -49,21 +123,34 @@ export default function IntakeKiosk() {
   const [sys, setSys] = useState('');
   const [dia, setDia] = useState('');
   const [spo2, setSpo2] = useState('');
+  const [pulseBpm, setPulseBpm] = useState('');
+  const [respRate, setRespRate] = useState('');
   const [listening, setListening] = useState(false);
+  const [micError, setMicError] = useState('');
   const [overrideLane, setOverrideLane] = useState<CohortId | ''>('');
   const [checkedIn, setCheckedIn] = useState<ClinicPatient | null>(null);
   const [llmResult, setLlmResult] = useState<IntakeExtraction | null>(null);
   const recRef = useRef<SpeechRecognitionType | null>(null);
   const llmTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const reqSeqRef = useRef(0);
+  const spokenPrefixRef = useRef('');
+
+  const num = (v: string) => {
+    const n = Number(v);
+    return v !== '' && Number.isFinite(n) ? n : null;
+  };
 
   const vitals = useMemo(() => {
-    const v: Record<string, number> = {};
-    if (tempC) v.tempC = Number(tempC);
-    if (sys) v.systolicBp = Number(sys);
-    if (dia) v.diastolicBp = Number(dia);
-    if (spo2) v.spo2 = Number(spo2);
+    const v: VitalSigns = {};
+    const t = num(tempC); if (t !== null) v.tempC = t;
+    const s = num(sys); if (s !== null) v.systolicBp = s;
+    const d = num(dia); if (d !== null) v.diastolicBp = d;
+    const o = num(spo2); if (o !== null) v.spo2 = o;
+    const p = num(pulseBpm); if (p !== null) v.pulseBpm = p;
+    const r = num(respRate); if (r !== null) v.respRate = r;
     return Object.keys(v).length ? v : undefined;
-  }, [tempC, sys, dia, spo2]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tempC, sys, dia, spo2, pulseBpm, respRate]);
 
   const extraction: IntakeExtraction = useMemo(
     () =>
@@ -72,30 +159,49 @@ export default function IntakeKiosk() {
         patientName: name,
         languageHint: lang === 'auto' ? 'en' : lang,
         ageOverride: age ? Number(age) : null,
-        pregnantOverride: pregnant,
+        pregnantOverride: pregnancyStatus,
+        postpartumOverride: postpartum,
         vitals,
       }),
-    [text, name, lang, age, pregnant, vitals]
+    [text, name, lang, age, pregnancyStatus, postpartum, vitals]
   );
 
-  // Optional Gemini boost (debounced) when an API key is configured
+  // Optional Gemini boost (debounced, abortable, stale-safe) when an API key is set
   useEffect(() => {
     setLlmResult(null);
     if (!clinic.geminiApiKey || !text.trim()) return;
     if (llmTimer.current) clearTimeout(llmTimer.current);
+    const seq = ++reqSeqRef.current;
+    const ctrl = new AbortController();
     llmTimer.current = setTimeout(() => {
       void extractWithOptionalGemini({
         rawText: text,
         patientName: name,
         languageHint: lang === 'auto' ? 'en' : lang,
         ageOverride: age ? Number(age) : null,
-        pregnantOverride: pregnant,
+        pregnantOverride: pregnancyStatus,
+        postpartumOverride: postpartum,
         vitals,
         geminiApiKey: clinic.geminiApiKey,
-      }).then(setLlmResult);
+        signal: ctrl.signal,
+      })
+        .then((res) => {
+          if (seq === reqSeqRef.current && !ctrl.signal.aborted) setLlmResult(res);
+        })
+        .catch(() => { /* stale or aborted — deterministic result already shown */ });
     }, 700);
-    return () => { if (llmTimer.current) clearTimeout(llmTimer.current); };
-  }, [text, name, lang, age, pregnant, vitals, clinic.geminiApiKey]);
+    return () => {
+      ctrl.abort();
+      if (llmTimer.current) clearTimeout(llmTimer.current);
+    };
+  }, [text, name, lang, age, pregnancyStatus, postpartum, vitals, clinic.geminiApiKey]);
+
+  // stop speech recognition on unmount
+  useEffect(() => {
+    return () => {
+      try { recRef.current?.stop(); } catch { /* noop */ }
+    };
+  }, []);
 
   const active = llmResult ?? extraction;
   const decision = useMemo(() => evaluateTriageRules(active), [active]);
@@ -112,34 +218,54 @@ export default function IntakeKiosk() {
     const rec = new SR();
     rec.continuous = true;
     rec.interimResults = true;
-    rec.lang = 'en-NG';
+    rec.lang = SPEECH_LANG[lang];
+    spokenPrefixRef.current = text ? `${text.trimEnd()} ` : '';
     rec.onresult = (e) => {
       let t = '';
       for (let i = 0; i < e.results.length; i++) {
         t += (e.results[i] as ArrayLike<{ transcript: string }>)[0].transcript + ' ';
       }
-      setText(t.trim());
+      setText((spokenPrefixRef.current + t).trim());
+      setCheckedIn(null);
     };
     rec.onend = () => setListening(false);
-    rec.onerror = () => setListening(false);
+    rec.onerror = (e) => {
+      setListening(false);
+      setMicError(`Microphone error${e?.error ? ` (${e.error})` : ''} — type the complaint or use a preset below.`);
+    };
     recRef.current = rec;
     try {
       rec.start();
       setListening(true);
+      setMicError('');
     } catch {
       setListening(false);
+      setMicError('Microphone could not start — type the complaint or use a preset below.');
     }
+  };
+
+  const clearVitals = () => {
+    setTempC(''); setSys(''); setDia(''); setSpo2(''); setPulseBpm(''); setRespRate('');
   };
 
   const applyPreset = (id: string) => {
     const p = MULTILINGUAL_VOICE_PRESETS.find((x) => x.id === id)!;
     setName(p.patientName);
     setAge(p.ageYears !== null ? String(p.ageYears) : '');
-    setPregnant(p.isPregnant);
+    setPregnancyStatus(p.isPregnant ? 'yes' : 'unknown');
+    setPostpartum(false);
     setLang(p.language);
     setText(p.transcript);
     setOverrideLane('');
     setCheckedIn(null);
+    clearVitals();
+    spokenPrefixRef.current = '';
+  };
+
+  const resetForm = () => {
+    setName(''); setAge(''); setPregnancyStatus('unknown'); setPostpartum(false);
+    setLang('auto'); setText(''); setOverrideLane(''); setCheckedIn(null);
+    clearVitals(); setLlmResult(null); spokenPrefixRef.current = '';
   };
 
   const checkIn = () => {
@@ -147,15 +273,20 @@ export default function IntakeKiosk() {
     const lane = effectiveLane;
     const cfg = COHORT_CONFIGS[lane];
     const patient: ClinicPatient = {
-      id: `live-${Date.now()}`,
+      id: generateEncounterId(),
       token,
       name: active.patientName,
       ageYears: active.ageYears,
+      ageMonths: active.ageMonths ?? undefined,
       isPregnant: active.isPregnant,
+      isPostpartum: active.isPostpartum,
       language: active.language,
       rawComplaint: active.rawText,
       englishSummary: active.englishSummary,
       symptoms: active.symptoms,
+      negatedSymptoms: active.negatedSymptoms,
+      matchedSpans: active.matchedSpans,
+      vitals: active.vitals,
       arrivalMinute: 0,
       checkedInAtIso: new Date().toISOString(),
       decision: overrideLane
@@ -167,6 +298,7 @@ export default function IntakeKiosk() {
       nurseConfirmed: true,
       overriddenFrom: overrideLane ? decision.lane : undefined,
       returnWindowMinute: null,
+      returnWindowIso: null,
     };
     clinic.checkInPatient(patient);
     setCheckedIn(patient);
@@ -182,11 +314,11 @@ export default function IntakeKiosk() {
           <div className="form-row">
             <div className="field">
               <label>Patient name (optional)</label>
-              <input className="input" value={name} onChange={(e) => setName(e.target.value)} placeholder="Walk-in Patient" />
+              <input className="input" value={name} onChange={(e) => { setName(e.target.value); setCheckedIn(null); }} placeholder="Walk-in Patient" />
             </div>
             <div className="field">
               <label>Age (yrs)</label>
-              <input className="input" type="number" min="0" max="120" value={age} onChange={(e) => setAge(e.target.value)} placeholder="—" />
+              <input className="input" type="number" min="0" max="120" value={age} onChange={(e) => { setAge(e.target.value); setCheckedIn(null); }} placeholder="—" />
             </div>
             <div className="field">
               <label>Spoken language</label>
@@ -195,9 +327,24 @@ export default function IntakeKiosk() {
               </select>
             </div>
           </div>
+          <div className="field" style={{ marginBottom: 10 }}>
+            <label>Pregnancy status (feeds maternal rule RF-MAT-01)</label>
+            <div className="seg">
+              {([['unknown', 'Auto from text'], ['yes', 'Pregnant'], ['no', 'Not pregnant']] as Array<[PregnancyStatus, string]>).map(([v, label]) => (
+                <button
+                  key={v}
+                  type="button"
+                  className={`seg__btn ${pregnancyStatus === v ? 'seg__btn--on' : ''}`}
+                  onClick={() => { setPregnancyStatus(v); setCheckedIn(null); }}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+          </div>
           <div className="checkbox-row" style={{ marginBottom: 12 }}>
-            <input id="preg" type="checkbox" checked={pregnant} onChange={(e) => setPregnant(e.target.checked)} />
-            <label htmlFor="preg">Pregnant (activates maternal danger-sign rule RF-MAT-01)</label>
+            <input id="pp" type="checkbox" checked={postpartum} onChange={(e) => { setPostpartum(e.target.checked); setCheckedIn(null); }} />
+            <label htmlFor="pp">Postpartum (&lt;6 wks since delivery)</label>
           </div>
           <button className="btn btn--sm" onClick={() => setVitalsOpen((v) => !v)} style={{ marginBottom: 12 }}>
             {vitalsOpen ? '▾' : '▸'} Desk vitals (optional — feeds RF-VITALS-01)
@@ -208,6 +355,8 @@ export default function IntakeKiosk() {
               <div className="field"><label>Systolic BP</label><input className="input" type="number" value={sys} onChange={(e) => setSys(e.target.value)} /></div>
               <div className="field"><label>Diastolic BP</label><input className="input" type="number" value={dia} onChange={(e) => setDia(e.target.value)} /></div>
               <div className="field"><label>SpO2 %</label><input className="input" type="number" value={spo2} onChange={(e) => setSpo2(e.target.value)} /></div>
+              <div className="field"><label>Pulse (bpm)</label><input className="input" type="number" value={pulseBpm} onChange={(e) => setPulseBpm(e.target.value)} /></div>
+              <div className="field"><label>Resp (/min)</label><input className="input" type="number" value={respRate} onChange={(e) => setRespRate(e.target.value)} /></div>
             </div>
           )}
 
@@ -216,11 +365,11 @@ export default function IntakeKiosk() {
             <textarea
               className="input"
               value={text}
-              onChange={(e) => { setText(e.target.value); setCheckedIn(null); }}
+              onChange={(e) => { setText(e.target.value); setOverrideLane(''); setCheckedIn(null); }}
               placeholder="e.g. “My body dey hot since yesterday, my mouth dey bitter…”"
             />
           </div>
-          <div style={{ display: 'flex', gap: 10, alignItems: 'center', marginBottom: 14, flexWrap: 'wrap' }}>
+          <div style={{ display: 'flex', gap: 10, alignItems: 'center', marginBottom: 6, flexWrap: 'wrap' }}>
             <button
               className={`mic-btn ${listening ? 'mic-btn--on' : ''}`}
               onClick={startListening}
@@ -232,6 +381,10 @@ export default function IntakeKiosk() {
             </button>
             {!SR && <span className="hint">Live speech recognition is not supported in this browser — type or use a preset below.</span>}
           </div>
+          <div className="hint" style={{ marginBottom: 14, fontSize: 12 }}>
+            Browser speech recognition may send audio to your browser vendor's speech service; typed complaints stay 100% local.
+          </div>
+          {micError && <div className="banner banner--warn" style={{ marginTop: 0, marginBottom: 12 }}>{micError}</div>}
 
           <div className="section-title">One-click multilingual test presets</div>
           <div className="presets">
@@ -247,10 +400,14 @@ export default function IntakeKiosk() {
         <div>
           <div className="card">
             <div className="section-title">Layer 1 — Extraction ({active.extractionSource === 'gemini-2.5-flash' ? 'Gemini 2.5 Flash' : 'Deterministic NLP'})</div>
+            <PhraseTrace text={text} active={active} />
             <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 10 }}>
               <span className="badge badge--accent">{LANG_NAME[active.language]}</span>
               {active.isPregnant && <span className="badge">pregnant</span>}
-              {active.ageYears !== null && <span className="badge">age {active.ageYears}y</span>}
+              {active.isPostpartum && <span className="badge">postpartum</span>}
+              {active.ageMonths != null && active.ageMonths < 24
+                ? <span className="badge">age {active.ageMonths}mo</span>
+                : active.ageYears !== null && <span className="badge">age {active.ageYears}y</span>}
               <span className="badge">{active.extractionSource === 'gemini-2.5-flash' ? 'Gemini 2.5 Flash' : 'Deterministic NLP'}</span>
             </div>
             <div className="symp-chips" style={{ marginBottom: 10 }}>
@@ -261,6 +418,9 @@ export default function IntakeKiosk() {
               <div className={`conf-bar__fill ${active.confidence < 0.65 ? 'conf-bar__fill--low' : ''}`} style={{ width: `${active.confidence * 100}%` }} />
             </div>
             <div className="hint" style={{ marginTop: 4 }}>Confidence {(active.confidence * 100).toFixed(0)}% — below 65% forces Nurse Manual Review.</div>
+            {active.extractionWarning && (
+              <div className="hint" style={{ marginTop: 6, color: 'var(--rf-ink)' }}>{active.extractionWarning}</div>
+            )}
             {active.matchedPhrases.length > 0 && (
               <div className="hint" style={{ marginTop: 8 }}>
                 Matched phrases: {active.matchedPhrases.slice(0, 6).map((m) => `“${m}”`).join(', ')}{active.matchedPhrases.length > 6 ? '…' : ''}
@@ -296,15 +456,23 @@ export default function IntakeKiosk() {
               </select>
             </div>
             <div className="hint" style={{ marginBottom: 10 }}>Decision support — the nurse always confirms before check-in.</div>
-            <button className="btn btn--primary" disabled={!text.trim()} onClick={checkIn}>
+            <button className="btn btn--primary" disabled={!text.trim() || Boolean(checkedIn)} onClick={checkIn}>
               Confirm &amp; Check In Patient
             </button>
             {checkedIn && (
               <div className="banner">
-                Checked in — token <strong className="mono">{checkedIn.token}</strong> → {checkedIn.decision.cohortLabel}.{' '}
-                <a href={`app.html?pass=${encodeURIComponent(checkedIn.token)}`} target="_blank" rel="noreferrer">Open Patient Return Pass</a>
-                {' · '}
-                <a href="#board" onClick={() => { window.location.hash = 'board'; }}>View on Command Board</a>
+                Checked in — token <strong className="mono">{checkedIn.token}</strong> → {checkedIn.decision.cohortLabel}
+                <div style={{ display: 'flex', gap: 8, marginTop: 10, flexWrap: 'wrap' }}>
+                  <button className="btn btn--sm btn--live" onClick={() => onOpenPass?.(checkedIn.token)}>
+                    Open Patient Pass
+                  </button>
+                  <button className="btn btn--sm" onClick={() => { window.location.hash = 'board'; }}>
+                    View on Command Board
+                  </button>
+                  <button className="btn btn--sm" onClick={resetForm}>
+                    Start Next Patient
+                  </button>
+                </div>
               </div>
             )}
           </div>
