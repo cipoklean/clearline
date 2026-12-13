@@ -9,10 +9,10 @@ import WaitingRoomDisplay from './WaitingRoomDisplay';
 type View = 'board' | 'intake' | 'simulator' | 'pass' | 'display';
 
 const TABS: Array<{ id: View; label: string }> = [
-  { id: 'board', label: 'Command Board' },
-  { id: 'intake', label: 'Voice Intake' },
-  { id: 'simulator', label: 'FIFO vs Cohort' },
-  { id: 'pass', label: 'Patient Pass' },
+  { id: 'board', label: 'Nurse Board' },
+  { id: 'intake', label: 'Check-In' },
+  { id: 'simulator', label: 'Line Comparison' },
+  { id: 'pass', label: 'Patient Ticket' },
 ];
 
 function passTokenFromUrl(): string {
@@ -50,9 +50,9 @@ function SettingsModal({ onClose }: { onClose: () => void }) {
       <div className="modal" onClick={(e) => e.stopPropagation()}>
         <h3 style={{ margin: '0 0 14px' }}>Clinic Settings</h3>
         <div className="field">
-          <label>Gemini 2.5 Flash API key (optional — Layer-1 LLM extraction booster, session only)</label>
+          <label>Optional AI language helper (Gemini key)</label>
           <input className="input" type="password" value={key} onChange={(e) => setKey(e.target.value)} placeholder="AIza…" />
-          <span className="hint">Stored in sessionStorage only, never persisted or synced.</span>
+          <span className="hint">Optional — Clearline already works without this. Kept only in this browser tab.</span>
         </div>
         <div className="field">
           <label>Nurse stations on duty</label>
@@ -62,7 +62,7 @@ function SettingsModal({ onClose }: { onClose: () => void }) {
         </div>
         <div className="checkbox-row" style={{ margin: '10px 0 18px' }}>
           <input id="snd" type="checkbox" checked={soundEnabled} onChange={(e) => setSoundEnabled(e.target.checked)} />
-          <label htmlFor="snd">Return-now chime when a batch is called</label>
+          <label htmlFor="snd">Play chime when a group or urgent case is called</label>
         </div>
         <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end' }}>
           <button className="btn" onClick={onClose}>Close</button>
@@ -133,7 +133,7 @@ export default function App() {
             <a className="tab" href="app.html">Staff Board</a>
           ) : (
             <>
-              <a className="tab" href="app.html#display" target="_blank" rel="noreferrer">Waiting Room TV</a>
+              <a className="tab" href="app.html#display" target="_blank" rel="noreferrer">Waiting Room Screen</a>
               <a className="tab" href="./">← Overview</a>
               <button className="btn btn--sm" onClick={() => setSettingsOpen(true)}>Settings</button>
             </>

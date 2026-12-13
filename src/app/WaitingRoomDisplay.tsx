@@ -56,11 +56,11 @@ export default function WaitingRoomDisplay() {
 
       {sessions.length > 0 && (
         <div className="wrd__section">
-          <div className="wrd__strip-label wrd__strip-label--live">Return to Desk Now</div>
+          <div className="wrd__strip-label wrd__strip-label--live">Please Go to Your Desk Now</div>
           {sessions.map(([sid, s]) => (
             <div className="wrd__batch" key={sid}>
               <div className="wrd__batch-head">
-                <span className="wrd__batch-id">Batch {sid}</span>
+                <span className="wrd__batch-id">Group {sid}</span>
                 <span className="wrd__batch-desk">
                   {COHORT_CONFIGS[s.cohort].label} → {COHORT_CONFIGS[s.cohort].stationName}
                 </span>
@@ -77,7 +77,7 @@ export default function WaitingRoomDisplay() {
 
       {nurseReviewWaiting.length > 0 && (
         <div className="wrd__section">
-          <div className="wrd__strip-label">Stay at Triage Desk — verification in progress</div>
+          <div className="wrd__strip-label">Please Stay at Triage Desk</div>
           <div className="wrd__tokens">
             {nurseReviewWaiting.map((p) => (
               <span key={p.id} className="wrd__token">{p.token}</span>
@@ -89,12 +89,12 @@ export default function WaitingRoomDisplay() {
       {rfActive.length + sessions.length === 0 && (
         <div className="wrd__empty">
           <p>No patients are being called right now.</p>
-          <p className="wrd__empty-sub">When your batch opens, your token will appear here and an SMS alert goes out.</p>
+          <p className="wrd__empty-sub">When your group opens, your token will appear here and a text message goes out.</p>
         </div>
       )}
 
       <footer className="wrd__foot">
-        Keep your token slip. Show it at the desk when called. Tokens only — your details stay private.
+        Keep your paper ticket. Show it at the desk when called. Tokens only — your details stay private.
       </footer>
     </div>
   );

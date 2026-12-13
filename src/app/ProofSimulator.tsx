@@ -74,11 +74,11 @@ function TimelineTrack({
             <Seg
               from={sched.arrivalMinute} to={sched.dispatchMinute} tEnd={tEnd}
               cls={sched.isRedFlag && isFifo ? 'tl-seg--rfhatch' : 'tl-seg--wait'}
-              label={sched.isRedFlag && isFifo ? 'trapped in line' : undefined}
+              label={sched.isRedFlag && isFifo ? 'stuck in line' : undefined}
             />
             {/* batch setup: dispatch → service start */}
             {sched.batchId && (
-              <Seg from={sched.dispatchMinute} to={sched.startMinute} tEnd={tEnd} cls="tl-seg--setup" label="setup" />
+              <Seg from={sched.dispatchMinute} to={sched.startMinute} tEnd={tEnd} cls="tl-seg--setup" label="prep" />
             )}
             {/* nurse contact */}
             <Seg
@@ -88,7 +88,7 @@ function TimelineTrack({
             />
             {/* cassette incubation read (parallel tail) */}
             {sched.endMinute > sched.contactEndMinute + 0.01 && (
-              <Seg from={sched.contactEndMinute} to={sched.endMinute} tEnd={tEnd} cls="tl-seg--incub" label="15m read" />
+              <Seg from={sched.contactEndMinute} to={sched.endMinute} tEnd={tEnd} cls="tl-seg--incub" label="15m test read" />
             )}
           </>
         )}
@@ -106,7 +106,7 @@ function baselineCell(title: string, sub: string, m: SimSummaryMetrics, note: st
       <div className="baseline__title">{title}</div>
       <div className="baseline__sub">{sub}</div>
       <div className="baseline__nums mono">
-        {m.medianWaitMin}m median · {m.redFlagMedianWaitMin}m RF median · {m.completedByNoon}/{m.totalPatients} by noon
+        {m.medianWaitMin}m typical · {m.redFlagMedianWaitMin}m urgent · {m.completedByNoon}/{m.totalPatients} by noon
       </div>
       <div className="baseline__note">{note}</div>
     </div>
@@ -207,17 +207,17 @@ export default function ProofSimulator() {
   // phase label for an active clearline batch at clock t
   const batchPhase = (s: SimScheduledPatient): { text: string; cls: string } | null => {
     const cfg = COHORT_CONFIGS[s.cohortId];
-    if (s.dispatchMinute <= t && t < s.startMinute) return { text: `Tray setup (${cfg.batchSetupMin}m)`, cls: 'badge' };
+    if (s.dispatchMinute <= t && t < s.startMinute) return { text: `Preparing tray (${cfg.batchSetupMin}m)`, cls: 'badge' };
     if (s.startMinute <= t && t < s.contactEndMinute) {
-      return { text: s.cohortId === 'malaria_rdt' ? 'Sample prick' : 'Nurse contact', cls: 'badge badge--live' };
+      return { text: s.cohortId === 'malaria_rdt' ? 'Collecting samples' : 'Seeing group', cls: 'badge badge--live' };
     }
-    if (s.contactEndMinute <= t && t < s.endMinute) return { text: `${cfg.incubationMin ?? cfg.sharedIncubationTailMin}m cassette read (parallel)`, cls: 'badge badge--accent' };
+    if (s.contactEndMinute <= t && t < s.endMinute) return { text: `${cfg.incubationMin ?? cfg.sharedIncubationTailMin}m test read (parallel)`, cls: 'badge badge--accent' };
     return null;
   };
 
   return (
     <div>
-      <h2 className="section-title">FIFO vs Clearline Cohort Batching — Lagos PHC morning rush ({inputs.length} patients)</h2>
+      <h2 className="section-title">One Single Line vs. Clearline Groups — {inputs.length}-Patient Morning</h2>
 
       <div className="card" style={{ marginBottom: 14 }}>
         <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap', marginBottom: 12 }}>
@@ -239,23 +239,23 @@ export default function ProofSimulator() {
           onChange={(e) => { setT(Number(e.target.value)); setPlaying(false); }}
         />
         <div className="livebar mono">
-          Clock: {formatShiftTime(t, 8)} · FIFO seen {fifoDone}/{inputs.length} · Clearline seen {clDone}/{inputs.length}
+          Time: {formatShiftTime(t, 8)} · One line finished {fifoDone}/{inputs.length} · Clearline finished {clDone}/{inputs.length}
         </div>
         <div style={{ display: 'flex', gap: 8, marginTop: 10, flexWrap: 'wrap', alignItems: 'center' }}>
-          <span className="hint">Inject walk-ins at {formatShiftTime(t, 8)}:</span>
-          <button className="btn btn--sm" onClick={() => inject('malaria')}>+ Malaria RDT</button>
-          <button className="btn btn--sm" onClick={() => inject('antenatal')}>+ Antenatal</button>
-          <button className="btn btn--sm" onClick={() => inject('redflag')}>+ Mid-Rush Red Flag</button>
+          <span className="hint">Add a patient at {formatShiftTime(t, 8)}:</span>
+          <button className="btn btn--sm" onClick={() => inject('malaria')}>+ Malaria test</button>
+          <button className="btn btn--sm" onClick={() => inject('antenatal')}>+ Antenatal visit</button>
+          <button className="btn btn--sm" onClick={() => inject('redflag')}>+ Urgent case</button>
           <span className="hint" style={{ marginLeft: 'auto' }}>Nurse stations:</span>
           {[1, 2, 3].map((n) => (
             <button key={n} className={`btn btn--sm ${nurses === n ? 'btn--primary' : ''}`} onClick={() => setNurses(n)}>{n}</button>
           ))}
-          {extras.length > 0 && <button className="btn btn--sm" onClick={() => setExtras([])}>Clear injections</button>}
+          {extras.length > 0 && <button className="btn btn--sm" onClick={() => setExtras([])}>Clear added</button>}
         </div>
       </div>
 
       <div className="card" style={{ marginBottom: 14 }}>
-        <div className="section-title">Paired Queue Timeline — Pin a Patient Across Both Queues</div>
+        <div className="section-title">Follow One Patient Through Both Lines</div>
         <div className="chips" style={{ marginBottom: 10 }}>
           {pinPills.map((tk) => (
             <button
@@ -270,23 +270,23 @@ export default function ProofSimulator() {
             {inputs.find((p) => p.token === pinnedToken)?.name ?? ''}
           </span>
         </div>
-        <TimelineTrack label="Standard FIFO" sched={pinned.fifo} t={t} tEnd={tEnd} isFifo />
-        <TimelineTrack label="Emergency-First FIFO" sched={pinned.ef} t={t} tEnd={tEnd} />
-        <TimelineTrack label="Clearline Cohorting" sched={pinned.cl} t={t} tEnd={tEnd} />
+        <TimelineTrack label="One Single Line" sched={pinned.fifo} t={t} tEnd={tEnd} isFifo />
+        <TimelineTrack label="Urgent First (No Groups)" sched={pinned.ef} t={t} tEnd={tEnd} />
+        <TimelineTrack label="Clearline Groups" sched={pinned.cl} t={t} tEnd={tEnd} />
         <div className="tl-legend">
           <span><i className="tl-key tl-seg--wait" /> waiting</span>
-          <span><i className="tl-key tl-seg--rfhatch" /> trapped red flag</span>
-          <span><i className="tl-key tl-seg--setup" /> batch setup</span>
-          <span><i className="tl-key tl-seg--contact" /> nurse contact</span>
-          <span><i className="tl-key tl-seg--incub" /> 15m cassette read</span>
+          <span><i className="tl-key tl-seg--rfhatch" /> urgent stuck in line</span>
+          <span><i className="tl-key tl-seg--setup" /> tray prep</span>
+          <span><i className="tl-key tl-seg--contact" /> with nurse</span>
+          <span><i className="tl-key tl-seg--incub" /> 15m test read</span>
         </div>
       </div>
 
       <div className="sim-split" style={{ marginBottom: 14 }}>
         <div className="card sim-col">
           <div className="sim-col__title">
-            <span>Standard FIFO Queue</span>
-            <span className="hint">{fifoDone} seen</span>
+            <span>One Single Line (Usual Clinic)</span>
+            <span className="hint">{fifoDone} finished</span>
           </div>
           <div className="queue-line">
             {Array.from({ length: nurses }, (_, i) => {
@@ -300,7 +300,7 @@ export default function ProofSimulator() {
             {fifoWaiting.map((s) => (
               <div key={s.id} className={`q-item ${s.isRedFlag ? 'q-item--rf' : ''}`}>
                 <span><span className="tok">{s.token}</span> {s.name}</span>
-                <span className="hint">{s.isRedFlag ? 'RED FLAG — trapped in line' : COHORT_CONFIGS[s.cohortId].shortCode} · {Math.max(0, Math.round(t - s.arrivalMinute))}m</span>
+                <span className="hint">{s.isRedFlag ? 'URGENT — stuck in line' : COHORT_CONFIGS[s.cohortId].shortCode} · {Math.max(0, Math.round(t - s.arrivalMinute))}m</span>
               </div>
             ))}
             {fifoWaiting.length === 0 && <span className="hint">Queue empty.</span>}
@@ -309,8 +309,8 @@ export default function ProofSimulator() {
 
         <div className="card sim-col">
           <div className="sim-col__title">
-            <span>Clearline Cohort Queue</span>
-            <span className="hint">{clDone} seen</span>
+            <span>Clearline (Urgent + Groups)</span>
+            <span className="hint">{clDone} finished</span>
           </div>
           <div className="queue-line">
             {clService.filter((s) => s.isRedFlag).map((s) => (
@@ -321,7 +321,7 @@ export default function ProofSimulator() {
             ))}
             {rfWaitingInCl.length > 0 && nextNurseFreeAt !== null && (
               <div className="q-item q-item--rf">
-                <span>{rfWaitingInCl.map((s) => s.token).join(' ')} — red flag waiting</span>
+                <span>{rfWaitingInCl.map((s) => s.token).join(' ')} — urgent case waiting</span>
                 <span className="hint">Next nurse free at {formatShiftTime(nextNurseFreeAt, 8)}</span>
               </div>
             )}
@@ -333,7 +333,7 @@ export default function ProofSimulator() {
                     <strong className="mono" style={{ fontSize: 12 }}>{bid} — {COHORT_CONFIGS[members[0].cohortId].label}</strong>
                     {phase && <span className={phase.cls}>{phase.text}</span>}
                   </div>
-                  <div className="hint">{COHORT_CONFIGS[members[0].cohortId].stationName} · {members.length}/{members[0].batchSize} in session</div>
+                  <div className="hint">{COHORT_CONFIGS[members[0].cohortId].stationName} · {members.length}/{members[0].batchSize} in group</div>
                 </div>
               );
             })}
@@ -356,7 +356,7 @@ export default function ProofSimulator() {
                     {members.map((m) => m.token).join(' ')}
                     {maxOverdueNow > 0 && (
                       <span className="waittag waittag--over" style={{ marginLeft: 6 }}>
-                        +{maxOverdueNow}m past {cfg.maxWaitCeilingMin}m ceiling
+                        +{maxOverdueNow}m past {cfg.maxWaitCeilingMin}m cap
                       </span>
                     )}
                   </span>
@@ -368,52 +368,52 @@ export default function ProofSimulator() {
         </div>
       </div>
 
-      <div className="section-title" style={{ marginBottom: 8 }}>Full-Shift Forecast (8:00 AM – shift end)</div>
+      <div className="section-title" style={{ marginBottom: 8 }}>Whole-Morning Results (8:00 AM – Finish)</div>
       <div className="metrics">
         <div className="metric">
-          <div className="metric__label">Median Wait</div>
+          <div className="metric__label">Typical Wait</div>
           <div className="metric__value">{fm.medianWaitMin} → {cm.medianWaitMin}m</div>
-          <div className="metric__sub">−{delta.medianWaitReductionPct}% ({delta.medianWaitSavedMin} min saved)</div>
+          <div className="metric__sub">{delta.medianWaitReductionPct}% shorter · {delta.medianWaitSavedMin} min saved</div>
         </div>
         <div className="metric metric--rf">
-          <div className="metric__label">Red-Flag Median Wait</div>
+          <div className="metric__label">Urgent Case Wait</div>
           <div className="metric__value">{fm.redFlagMedianWaitMin} → {cm.redFlagMedianWaitMin}m</div>
-          <div className="metric__sub">{delta.redFlagWaitSavedMin} min saved ({fm.redFlagCount} red flags)</div>
+          <div className="metric__sub">{delta.redFlagWaitSavedMin} min faster across {fm.redFlagCount} urgent cases</div>
         </div>
         <div className="metric metric--live">
-          <div className="metric__label">Total Wait Time Saved</div>
-          <div className="metric__value">{delta.patientHoursReturned}h</div>
-          <div className="metric__sub">{fm.totalPatientWaitHours}h → {cm.totalPatientWaitHours}h total bench wait</div>
+          <div className="metric__label">Total Waiting Saved</div>
+          <div className="metric__value">{delta.patientHoursReturned} hrs</div>
+          <div className="metric__sub">{fm.totalPatientWaitHours}h → {cm.totalPatientWaitHours}h total wait</div>
         </div>
         <div className="metric metric--live">
-          <div className="metric__label">Off-Bench Return-Pass Allowance</div>
-          <div className="metric__value">{delta.offBenchHours}h</div>
-          <div className="metric__sub">patients freed to step out before their batch</div>
+          <div className="metric__label">Time Free to Step Out</div>
+          <div className="metric__value">{delta.offBenchHours} hrs</div>
+          <div className="metric__sub">patients didn't have to sit on the bench</div>
         </div>
         <div className="metric">
-          <div className="metric__label">Completed by Noon</div>
+          <div className="metric__label">Finished Before Noon</div>
           <div className="metric__value">{fm.completedByNoon} → {cm.completedByNoon}</div>
-          <div className="metric__sub">of {inputs.length} patients · {cm.batchesDispatched} batches</div>
+          <div className="metric__sub">of {inputs.length} patients · {cm.batchesDispatched} groups</div>
         </div>
       </div>
 
       <div className="baseline" style={{ marginBottom: 14 }}>
-        {baselineCell('Standard FIFO', 'next in line, one at a time', fm, 'Red flags wait behind routine cases.', '')}
-        {baselineCell('Emergency-First FIFO', 'solo stations, red flags jump first', em, 'Protects emergencies, but bench wait gets worse.', '')}
-        {baselineCell('Clearline Cohorting', 'batched routine + deterministic red flags', cm, 'Halves bench wait while protecting emergencies.', 'baseline__cell--win')}
+        {baselineCell('One Single Line', 'first come, first served', fm, 'Urgent patients wait behind routine visits.', '')}
+        {baselineCell('Urgent First (No Groups)', 'one-by-one care, urgent jumps ahead', em, 'Protects urgent cases, but normal waits get longer.', '')}
+        {baselineCell('Clearline Groups', 'urgent first + grouped routine visits', cm, 'Cuts wait times in half while protecting urgent cases.', 'baseline__cell--win')}
       </div>
 
       <div className="card">
         <button className="btn btn--sm" onClick={() => setShowAssump((v) => !v)}>
-          {showAssump ? '▾ Hide' : '▸ Inspect'} Model Assumptions (exact COHORT_CONFIGS parameters)
+          {showAssump ? '▾ Hide' : '▸ See'} how these times are calculated
         </button>
         {showAssump && (
           <div style={{ overflowX: 'auto', marginTop: 12 }}>
             <table className="assump-table">
               <thead>
                 <tr>
-                  <th>Cohort</th><th>Station</th><th>soloStationMin</th><th>batchSetupMin</th>
-                  <th>batchPerPatientMin</th><th>incubationMin</th><th>sharedIncubationTailMin</th><th>batchTarget</th><th>maxWaitCeilingMin</th>
+                  <th>Visit Type</th><th>Desk</th><th>One-by-one (min)</th><th>Tray setup</th>
+                  <th>Per patient</th><th>Test read</th><th>Group size</th><th>Max wait cap</th>
                 </tr>
               </thead>
               <tbody>
@@ -424,8 +424,7 @@ export default function ProofSimulator() {
                     <td>{c.soloStationMin}</td>
                     <td>{c.batchSetupMin}</td>
                     <td>{c.batchPerPatientMin}</td>
-                    <td>{c.incubationMin ?? 0}</td>
-                    <td>{c.sharedIncubationTailMin}</td>
+                    <td>{c.incubationMin ?? c.sharedIncubationTailMin}</td>
                     <td>{c.batchTarget}</td>
                     <td>{c.maxWaitCeilingMin}</td>
                   </tr>
@@ -433,8 +432,8 @@ export default function ProofSimulator() {
               </tbody>
             </table>
             <div className="hint" style={{ marginTop: 8 }}>
-              Batch duration = batchSetupMin + batchPerPatientMin × batchSize + sharedIncubationTailMin.
-              e.g. full Malaria RDT batch of 8 → 4 + 3×8 + 15 = {computeBatchDuration('malaria_rdt', 8)} min vs 8 × {COHORT_CONFIGS.malaria_rdt.soloStationMin} = {8 * COHORT_CONFIGS.malaria_rdt.soloStationMin} min solo — a full 15-min kit read is kept for every cassette.
+              Group time = tray setup + (per patient × group size) + test read. For 8 malaria tests:
+              4 + 3×8 + 15 = {computeBatchDuration('malaria_rdt', 8)} min vs {8 * COHORT_CONFIGS.malaria_rdt.soloStationMin} min one-by-one, keeping the full 15-min read on every test.
             </div>
           </div>
         )}

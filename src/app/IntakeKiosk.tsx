@@ -16,6 +16,15 @@ import {
   VitalSigns,
 } from '../engine/types';
 
+const PRESET_LABELS: Record<string, string> = {
+  'pcm-malaria': 'Malaria test',
+  'pcm-ped-redflag': 'Sick child (urgent)',
+  'yo-mat-redflag': 'Pregnancy warning',
+  'ha-refill': 'BP & medicine refill',
+  'ig-anc': 'Antenatal visit',
+  'en-ambiguous': 'Unclear complaint',
+};
+
 const LANGS: Array<{ id: SupportedLanguage | 'auto'; label: string }> = [
   { id: 'auto', label: 'Auto-detect' },
   { id: 'en', label: 'English' },
@@ -81,7 +90,7 @@ function PhraseTrace({ text, active }: { text: string; active: IntakeExtraction 
     (active.pregnancyConflict ? 'Pregnancy status conflicts with the typed complaint — confirm with the patient before check-in.' : '');
   return (
     <div className="trace-box">
-      <div className="trace-box__title">Phrase-to-Rule Trace</div>
+      <div className="trace-box__title">Highlighted Words</div>
       <div className="trace-text">
         {segs.length === 0 && <span className="hint">{text}</span>}
         {segs.map((seg, i) =>
@@ -91,7 +100,7 @@ function PhraseTrace({ text, active }: { text: string; active: IntakeExtraction 
               {seg.span.kind === 'danger' && seg.span.ruleHint && (
                 <sup className="trace-tag">{seg.span.ruleHint}</sup>
               )}
-              {seg.span.kind === 'negated' && <sup className="trace-pill">denied</sup>}
+              {seg.span.kind === 'negated' && <sup className="trace-pill">said no</sup>}
             </span>
           ) : (
             <span key={i}>{seg.text}</span>
@@ -99,9 +108,9 @@ function PhraseTrace({ text, active }: { text: string; active: IntakeExtraction 
         )}
       </div>
       <div className="trace-legend">
-        <span><span className="trace-span trace-span--danger">Crimson</span> = danger sign</span>
-        <span><span className="trace-span trace-span--routine">Sage</span> = routine cohort</span>
-        <span><span className="trace-span trace-span--negated">Strikethrough</span> = denied/negated</span>
+        <span><span className="trace-span trace-span--danger">Red</span> = warning sign</span>
+        <span><span className="trace-span trace-span--routine">Green</span> = routine group</span>
+        <span><span className="trace-span trace-span--negated">Crossed out</span> = patient said "no"</span>
       </div>
       {conflictNote && (
         <div className="trace-conflict">⚠ {conflictNote}</div>
@@ -308,7 +317,7 @@ export default function IntakeKiosk({ onOpenPass }: { onOpenPass?: (token: strin
 
   return (
     <div>
-      <h2 className="section-title">Multilingual Voice Intake — Two-Layer Safety</h2>
+      <h2 className="section-title">Patient Check-In — Speak or Type in 5 Languages</h2>
       <div className="inspector">
         <div className="card">
           <div className="form-row">
@@ -317,20 +326,20 @@ export default function IntakeKiosk({ onOpenPass }: { onOpenPass?: (token: strin
               <input className="input" value={name} onChange={(e) => { setName(e.target.value); setCheckedIn(null); }} placeholder="Walk-in Patient" />
             </div>
             <div className="field">
-              <label>Age (yrs)</label>
+              <label>Age (years)</label>
               <input className="input" type="number" min="0" max="120" value={age} onChange={(e) => { setAge(e.target.value); setCheckedIn(null); }} placeholder="—" />
             </div>
             <div className="field">
-              <label>Spoken language</label>
+              <label>Language</label>
               <select className="input" value={lang} onChange={(e) => setLang(e.target.value as SupportedLanguage | 'auto')}>
                 {LANGS.map((l) => <option key={l.id} value={l.id}>{l.label}</option>)}
               </select>
             </div>
           </div>
           <div className="field" style={{ marginBottom: 10 }}>
-            <label>Pregnancy status (feeds maternal rule RF-MAT-01)</label>
+            <label>Pregnancy status</label>
             <div className="seg">
-              {([['unknown', 'Auto from text'], ['yes', 'Pregnant'], ['no', 'Not pregnant']] as Array<[PregnancyStatus, string]>).map(([v, label]) => (
+              {([['unknown', 'Detect from notes'], ['yes', 'Pregnant'], ['no', 'Not pregnant']] as Array<[PregnancyStatus, string]>).map(([v, label]) => (
                 <button
                   key={v}
                   type="button"
@@ -344,24 +353,24 @@ export default function IntakeKiosk({ onOpenPass }: { onOpenPass?: (token: strin
           </div>
           <div className="checkbox-row" style={{ marginBottom: 12 }}>
             <input id="pp" type="checkbox" checked={postpartum} onChange={(e) => { setPostpartum(e.target.checked); setCheckedIn(null); }} />
-            <label htmlFor="pp">Postpartum (&lt;6 wks since delivery)</label>
+            <label htmlFor="pp">Gave birth within the last 6 weeks</label>
           </div>
           <button className="btn btn--sm" onClick={() => setVitalsOpen((v) => !v)} style={{ marginBottom: 12 }}>
-            {vitalsOpen ? '▾' : '▸'} Desk vitals (optional — feeds RF-VITALS-01)
+            {vitalsOpen ? '▾' : '▸'} Add vital signs (optional)
           </button>
           {vitalsOpen && (
             <div className="form-row" style={{ marginBottom: 4 }}>
               <div className="field"><label>Temp °C</label><input className="input" type="number" step="0.1" value={tempC} onChange={(e) => setTempC(e.target.value)} /></div>
-              <div className="field"><label>Systolic BP</label><input className="input" type="number" value={sys} onChange={(e) => setSys(e.target.value)} /></div>
-              <div className="field"><label>Diastolic BP</label><input className="input" type="number" value={dia} onChange={(e) => setDia(e.target.value)} /></div>
-              <div className="field"><label>SpO2 %</label><input className="input" type="number" value={spo2} onChange={(e) => setSpo2(e.target.value)} /></div>
-              <div className="field"><label>Pulse (bpm)</label><input className="input" type="number" value={pulseBpm} onChange={(e) => setPulseBpm(e.target.value)} /></div>
-              <div className="field"><label>Resp (/min)</label><input className="input" type="number" value={respRate} onChange={(e) => setRespRate(e.target.value)} /></div>
+              <div className="field"><label>BP Top</label><input className="input" type="number" value={sys} onChange={(e) => setSys(e.target.value)} /></div>
+              <div className="field"><label>BP Bottom</label><input className="input" type="number" value={dia} onChange={(e) => setDia(e.target.value)} /></div>
+              <div className="field"><label>Oxygen %</label><input className="input" type="number" value={spo2} onChange={(e) => setSpo2(e.target.value)} /></div>
+              <div className="field"><label>Pulse</label><input className="input" type="number" value={pulseBpm} onChange={(e) => setPulseBpm(e.target.value)} /></div>
+              <div className="field"><label>Breaths/min</label><input className="input" type="number" value={respRate} onChange={(e) => setRespRate(e.target.value)} /></div>
             </div>
           )}
 
           <div className="field">
-            <label>Spoken complaint (any of 5 languages)</label>
+            <label>What brought the patient in today?</label>
             <textarea
               className="input"
               value={text}
@@ -382,16 +391,16 @@ export default function IntakeKiosk({ onOpenPass }: { onOpenPass?: (token: strin
             {!SR && <span className="hint">Live speech recognition is not supported in this browser — type or use a preset below.</span>}
           </div>
           <div className="hint" style={{ marginBottom: 14, fontSize: 12 }}>
-            Browser speech recognition may send audio to your browser vendor's speech service; typed complaints stay 100% local.
+            Browser voice input may use your browser's speech service; typed notes never leave this device.
           </div>
           {micError && <div className="banner banner--warn" style={{ marginTop: 0, marginBottom: 12 }}>{micError}</div>}
 
-          <div className="section-title">One-click multilingual test presets</div>
+          <div className="section-title">Try a sample patient</div>
           <div className="presets">
             {MULTILINGUAL_VOICE_PRESETS.map((p) => (
               <button key={p.id} className="preset-btn" onClick={() => applyPreset(p.id)}>
                 <span className="lang">{p.languageName}</span>
-                {p.label.split('·')[1]?.trim() ?? p.label}
+                {PRESET_LABELS[p.id] ?? p.label.split('·')[1]?.trim() ?? p.label}
               </button>
             ))}
           </div>
@@ -399,7 +408,7 @@ export default function IntakeKiosk({ onOpenPass }: { onOpenPass?: (token: strin
 
         <div>
           <div className="card">
-            <div className="section-title">Layer 1 — Extraction ({active.extractionSource === 'gemini-2.5-flash' ? 'Gemini 2.5 Flash' : 'Deterministic NLP'})</div>
+            <div className="section-title">What Clearline Heard</div>
             <PhraseTrace text={text} active={active} />
             <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 10 }}>
               <span className="badge badge--accent">{LANG_NAME[active.language]}</span>
@@ -408,16 +417,16 @@ export default function IntakeKiosk({ onOpenPass }: { onOpenPass?: (token: strin
               {active.ageMonths != null && active.ageMonths < 24
                 ? <span className="badge">age {active.ageMonths}mo</span>
                 : active.ageYears !== null && <span className="badge">age {active.ageYears}y</span>}
-              <span className="badge">{active.extractionSource === 'gemini-2.5-flash' ? 'Gemini 2.5 Flash' : 'Deterministic NLP'}</span>
+              <span className="badge">{active.extractionSource === 'gemini-2.5-flash' ? 'Gemini AI' : 'Built-in'}</span>
             </div>
             <div className="symp-chips" style={{ marginBottom: 10 }}>
               {active.symptoms.length === 0 && <span className="hint">No symptoms extracted yet.</span>}
               {active.symptoms.map((s) => <span key={s} className="badge">{s.replace(/_/g, ' ')}</span>)}
             </div>
-            <div className="conf-bar" title={`Confidence ${(active.confidence * 100).toFixed(0)}%`}>
+            <div className="conf-bar" title={`Clarity ${(active.confidence * 100).toFixed(0)}%`}>
               <div className={`conf-bar__fill ${active.confidence < 0.65 ? 'conf-bar__fill--low' : ''}`} style={{ width: `${active.confidence * 100}%` }} />
             </div>
-            <div className="hint" style={{ marginTop: 4 }}>Confidence {(active.confidence * 100).toFixed(0)}% — below 65% forces Nurse Manual Review.</div>
+            <div className="hint" style={{ marginTop: 4 }}>Clarity {(active.confidence * 100).toFixed(0)}% — anything below 65% goes straight to a nurse at the desk.</div>
             {active.extractionWarning && (
               <div className="hint" style={{ marginTop: 6, color: 'var(--rf-ink)' }}>{active.extractionWarning}</div>
             )}
@@ -430,15 +439,15 @@ export default function IntakeKiosk({ onOpenPass }: { onOpenPass?: (token: strin
           </div>
 
           <div className="card">
-            <div className="section-title">Layer 2 — Auditable Rule Engine</div>
+            <div className="section-title">Recommended Desk</div>
             {decision.firedRules.length > 0
               ? decision.firedRules.map((r) => (
                   <div className={`rulebox ${r.category === 'safety-fallback' ? 'rulebox--safe' : ''}`} key={r.ruleId}>
-                    <div className="rulebox__id">{r.ruleId} · {r.label}</div>
+                    <div className="rulebox__id">{r.label} <span style={{ opacity: 0.6 }}>({r.ruleId})</span></div>
                     <div style={{ fontSize: 13, marginTop: 2 }}>{r.reason}</div>
                   </div>
                 ))
-              : <div className="rulebox rulebox--safe"><div className="rulebox__id">ROUTINE</div><div style={{ fontSize: 13 }}>{decision.rationale}</div></div>}
+              : <div className="rulebox rulebox--safe"><div className="rulebox__id">Routine group</div><div style={{ fontSize: 13 }}>{decision.rationale}</div></div>}
             <div style={{ display: 'flex', gap: 10, alignItems: 'center', margin: '10px 0', flexWrap: 'wrap' }}>
               <span className={`badge ${effectiveLane === 'red_flag' ? 'badge--rf' : effectiveLane === 'nurse_review' ? '' : 'badge--live'}`}>
                 → {COHORT_CONFIGS[effectiveLane].label} · {COHORT_CONFIGS[effectiveLane].stationName}
@@ -448,29 +457,29 @@ export default function IntakeKiosk({ onOpenPass }: { onOpenPass?: (token: strin
                 style={{ width: 'auto', padding: '5px 8px', fontSize: 12.5 }}
                 value={overrideLane || decision.lane}
                 onChange={(e) => setOverrideLane(e.target.value as CohortId)}
-                title="Nurse override"
+                title="Change desk"
               >
                 {Object.values(COHORT_CONFIGS).map((c) => (
-                  <option key={c.id} value={c.id}>Nurse override → {c.label}</option>
+                  <option key={c.id} value={c.id}>Change desk → {c.label}</option>
                 ))}
               </select>
             </div>
-            <div className="hint" style={{ marginBottom: 10 }}>Decision support — the nurse always confirms before check-in.</div>
+            <div className="hint" style={{ marginBottom: 10 }}>A nurse always confirms before checking the patient in.</div>
             <button className="btn btn--primary" disabled={!text.trim() || Boolean(checkedIn)} onClick={checkIn}>
-              Confirm &amp; Check In Patient
+              Check In Patient
             </button>
             {checkedIn && (
               <div className="banner">
-                Checked in — token <strong className="mono">{checkedIn.token}</strong> → {checkedIn.decision.cohortLabel}
+                Checked in — Ticket <strong className="mono">{checkedIn.token}</strong> → {checkedIn.decision.cohortLabel}
                 <div style={{ display: 'flex', gap: 8, marginTop: 10, flexWrap: 'wrap' }}>
                   <button className="btn btn--sm btn--live" onClick={() => onOpenPass?.(checkedIn.token)}>
-                    Open Patient Pass
+                    Open Patient Ticket
                   </button>
                   <button className="btn btn--sm" onClick={() => { window.location.hash = 'board'; }}>
-                    View on Command Board
+                    View on Nurse Board
                   </button>
                   <button className="btn btn--sm" onClick={resetForm}>
-                    Start Next Patient
+                    Next Patient
                   </button>
                 </div>
               </div>

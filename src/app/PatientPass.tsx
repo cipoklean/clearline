@@ -4,6 +4,8 @@ import { useClinic, playBatchChime, playRedFlagChime } from '../state/clinicStor
 import { COHORT_CONFIGS } from '../engine/triageRules';
 import { ClinicPatient } from '../engine/types';
 
+const LANG_NAME: Record<string, string> = { en: 'English', pcm: 'Nigerian Pidgin', yo: 'Yoruba', ha: 'Hausa', ig: 'Igbo' };
+
 function fmtClock(iso: string | null | undefined): string {
   if (!iso) return '—';
   return new Date(iso).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
@@ -98,17 +100,17 @@ export default function PatientPass({ token, isPatientLinkMode, onSelectToken, o
   const slipText = patient && cfg
     ? [
         `┌${'─'.repeat(SLIP_W)}┐`,
-        row('   CLEARLINE RETURN PASS'),
+        row('  CLEARLINE RETURN TICKET'),
         `├${'─'.repeat(SLIP_W)}┤`,
         row(`  TOKEN:  ${patient.token}`),
         row(`  NAME:   ${patient.name}`),
-        row(`  COHORT: ${cfg.shortCode} — ${cfg.label}`),
+        row(`  GROUP:  ${cfg.shortCode} — ${cfg.label}`),
         row(`  DESK:   ${cfg.stationName}`),
         row(`  IN:     ${fmtClock(patient.checkedInAtIso)}`),
         ...(patient.returnWindowIso ? [row(`  RETURN: ~${fmtClock(patient.returnWindowIso)}`)] : []),
         row(''),
         row('  Keep this slip. When your'),
-        row('  batch opens you will be'),
+        row('  group opens you will be'),
         row('  called back to the desk.'),
         `└${'─'.repeat(SLIP_W)}┘`,
       ].join('\n')
@@ -125,18 +127,18 @@ export default function PatientPass({ token, isPatientLinkMode, onSelectToken, o
     <div>
       {!isPatientLinkMode && (
         <>
-          <h2 className="section-title">Patient Return Pass — live status, synced across tabs</h2>
+          <h2 className="section-title">Patient Return Ticket — Updates Live Across Tabs</h2>
           <div style={{ display: 'flex', gap: 10, marginBottom: 16, flexWrap: 'wrap', alignItems: 'center' }}>
             <select className="input" style={{ maxWidth: 280 }} value={token} onChange={(e) => onSelectToken(e.target.value)}>
-              <option value="">— pick a patient token —</option>
+              <option value="">— choose a patient ticket —</option>
               {patients.map((p) => (
                 <option key={p.id} value={p.token}>
                   {p.token} · {p.name} · {COHORT_CONFIGS[p.decision.lane].shortCode}
                 </option>
               ))}
             </select>
-            <button className="btn" disabled={!patient} onClick={openNewTab}>Open in New Tab (Test Live Sync)</button>
-            <span className="hint">Open the pass in a second tab, then call a batch on the Command Board — the pass flips and chimes.</span>
+            <button className="btn" disabled={!patient} onClick={openNewTab}>Open in New Tab (Test Live Update)</button>
+            <span className="hint">Open this ticket in a second tab, then call the group on the Nurse Board — the ticket flips green and chimes.</span>
           </div>
         </>
       )}
@@ -146,7 +148,7 @@ export default function PatientPass({ token, isPatientLinkMode, onSelectToken, o
           <div className="section-title" style={{ color: 'var(--rf-ink)' }}>Token not found</div>
           <p style={{ fontSize: 14 }}>
             No patient is registered under token <strong className="mono">{token}</strong>.
-            Please confirm your token at the Triage Desk — a nurse can reprint your slip.
+            Please confirm your token at the Triage Desk — a nurse can reprint your ticket.
           </p>
           {onBackToBoard && (
             <button className="btn" onClick={onBackToBoard}>Back to Staff Board</button>
@@ -154,14 +156,14 @@ export default function PatientPass({ token, isPatientLinkMode, onSelectToken, o
         </div>
       )}
       {!patient && !token && !isPatientLinkMode && (
-        <div className="card hint">Select a patient to preview their live return pass.</div>
+        <div className="card hint">Select a patient to preview their live return ticket.</div>
       )}
 
       {patient && cfg && (
         <div className="pass-wrap">
           <div>
             <div className="passcard">
-              <div className="hint">CLEARLINE RETURN PASS</div>
+              <div className="hint">CLEARLINE RETURN TICKET</div>
               <div className="passcard__token" style={{ fontSize: 44 }}>{patient.token}</div>
               <div style={{ fontWeight: 600, fontSize: 17 }}>{patient.name}</div>
               <div className="hint" style={{ marginTop: 2 }}>
@@ -186,8 +188,8 @@ export default function PatientPass({ token, isPatientLinkMode, onSelectToken, o
               )}
               <div className="hint" style={{ marginTop: 12 }}>
                 {patient.status === 'waiting' && posIdx >= 0 &&
-                  `${posIdx} patient${posIdx === 1 ? '' : 's'} ahead of you in ${cfg.label}${cfg.isBatchable ? ` · batch of up to ${cfg.batchTarget}` : ''}`}
-                {(isCalled || inSession) && 'Your cohort has been called — show this pass at the station.'}
+                  `${posIdx} patient${posIdx === 1 ? '' : 's'} ahead of you in ${cfg.label}${cfg.isBatchable ? ` · group of up to ${cfg.batchTarget}` : ''}`}
+                {(isCalled || inSession) && 'Your group has been called — show this ticket at the desk.'}
                 {isDone && patient.completedAtIso && `Completed at ${fmtClock(patient.completedAtIso)}`}
               </div>
             </div>
@@ -195,13 +197,13 @@ export default function PatientPass({ token, isPatientLinkMode, onSelectToken, o
 
           <div>
             <div className="card">
-              <div className="section-title">No-Smartphone Inclusion — Paper Token Slip</div>
+              <div className="section-title">Paper Ticket (No Smartphone Needed)</div>
               <div className="slip-wrap printable">
                 <div className="slip">{slipText}</div>
                 {qrMarkup && (
                   <div className="slip-qr" title={`Scan to open live pass — ${patient.token}`}>
                     <span dangerouslySetInnerHTML={{ __html: qrMarkup }} />
-                    <div className="hint" style={{ fontSize: 11, marginTop: 4 }}>Scan → live pass</div>
+                    <div className="hint" style={{ fontSize: 11, marginTop: 4 }}>Scan → live ticket</div>
                   </div>
                 )}
               </div>
@@ -210,21 +212,21 @@ export default function PatientPass({ token, isPatientLinkMode, onSelectToken, o
               </button>
             </div>
             <div className="card">
-              <div className="section-title">SMS Return Alert Preview (simulated — 140-char GSM format)</div>
+              <div className="section-title">Text Message Alert (Preview)</div>
               <div className="sms">{smsText}</div>
-              <div className="hint" style={{ marginTop: 6 }}>{smsText.length} chars — sent when the nurse starts the batch.</div>
+              <div className="hint" style={{ marginTop: 6 }}>{smsText.length} chars — sent when your group is called.</div>
             </div>
             <div className="card">
-              <div className="section-title">Intake record</div>
+              <div className="section-title">Check-In Summary</div>
               <div style={{ fontSize: 13.5 }}>“{patient.rawComplaint}”</div>
               <div className="hint" style={{ marginTop: 4 }}>{patient.englishSummary}</div>
               <div style={{ marginTop: 8, display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-                <span className="badge">{patient.language}</span>
-                <span className="badge">confidence {(patient.confidence * 100).toFixed(0)}%</span>
+                <span className="badge">{LANG_NAME[patient.language] ?? patient.language}</span>
+                <span className="badge">Clarity {(patient.confidence * 100).toFixed(0)}%</span>
                 {patient.decision.firedRules.map((r) => (
                   <span key={r.ruleId} className={`badge ${r.category === 'safety-fallback' ? '' : 'badge--rf'}`}>{r.ruleId}</span>
                 ))}
-                {patient.overriddenFrom && <span className="badge">nurse override from {patient.overriddenFrom}</span>}
+                {patient.overriddenFrom && <span className="badge">desk changed from {patient.overriddenFrom}</span>}
               </div>
             </div>
           </div>

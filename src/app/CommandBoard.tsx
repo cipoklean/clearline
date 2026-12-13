@@ -101,8 +101,8 @@ export default function CommandBoard({ onOpenPass }: { onOpenPass?: (token: stri
       {redFlags.length > 0 && (
         <div className="rf-strip">
           <div className="rf-strip__head">
-            <span className="rf-strip__title">Red-Flag Priority Escalations</span>
-            <span className="hint">Decision support — Nurse confirms</span>
+            <span className="rf-strip__title">Urgent — See First</span>
+            <span className="hint">Nurse confirms every patient</span>
           </div>
           {redFlags.map((p) => {
             const inBay = p.status === 'in_session';
@@ -123,7 +123,7 @@ export default function CommandBoard({ onOpenPass }: { onOpenPass?: (token: stri
                   <div style={{ marginTop: 6, display: 'flex', gap: 6, flexWrap: 'wrap' }}>
                     {p.decision.firedRules.map((r) => (
                       <span key={r.ruleId} className="badge badge--rf" title={r.reason}>
-                        {r.ruleId} · {r.label}
+                        {r.label} <span style={{ opacity: 0.7 }}>({r.ruleId})</span>
                       </span>
                     ))}
                   </div>
@@ -138,7 +138,7 @@ export default function CommandBoard({ onOpenPass }: { onOpenPass?: (token: stri
                       <button className="btn btn--danger btn--sm" onClick={() => clinic.callToEmergencyBay(p.id)}>
                         Call to Emergency Bay
                       </button>
-                      <button className="btn btn--sm" onClick={() => clinic.markSeen(p.id)}>Mark Seen</button>
+                      <button className="btn btn--sm" onClick={() => clinic.markSeen(p.id)}>Mark Done</button>
                     </>
                   )}
                   <LaneSelect value={p.decision.lane} onChange={(l) => clinic.reassignLane(p.id, l)} />
@@ -151,37 +151,37 @@ export default function CommandBoard({ onOpenPass }: { onOpenPass?: (token: stri
 
       <div className="metrics">
         <div className={`metric ${redFlags.length ? 'metric--rf' : ''}`}>
-          <div className="metric__label">Red Flags Active</div>
+          <div className="metric__label">Urgent Cases</div>
           <div className="metric__value">{redFlags.length}</div>
-          <div className="metric__sub">immediate escalation</div>
+          <div className="metric__sub">see immediately</div>
         </div>
         <div className={`metric ${readyCohorts.length ? 'metric--live' : ''}`}>
-          <div className="metric__label">Ready Cohorts</div>
+          <div className="metric__label">Groups Ready</div>
           <div className="metric__value">{readyCohorts.length}</div>
-          <div className="metric__sub">target met or ceiling hit</div>
+          <div className="metric__sub">full group or 20m reached</div>
         </div>
         <div className="metric">
-          <div className="metric__label">Active / Completed</div>
+          <div className="metric__label">Being Seen / Done</div>
           <div className="metric__value">{active.length} / {completed.length}</div>
-          <div className="metric__sub">{waiting.length} still waiting</div>
+          <div className="metric__sub">{waiting.length} waiting</div>
         </div>
         <div className="metric">
-          <div className="metric__label">Bench Hours Returned</div>
+          <div className="metric__label">Hours Saved Off Bench</div>
           <div className="metric__value">{(benchSavedMin / 60).toFixed(1)}h</div>
-          <div className="metric__sub">patients free while awaiting batch</div>
+          <div className="metric__sub">time patients didn't sit waiting</div>
         </div>
       </div>
 
       <div style={{ display: 'flex', gap: 8, marginBottom: 16, flexWrap: 'wrap' }}>
-        <button className="btn btn--primary" onClick={clinic.loadFullRush}>Load Full 40-Patient Rush</button>
+        <button className="btn btn--primary" onClick={clinic.loadFullRush}>Load Busy Morning (40 patients)</button>
         <button className="btn" onClick={clinic.resetMorning}>Reset Morning</button>
-        <a className="btn" href="app.html#display" target="_blank" rel="noreferrer">Open Waiting Room TV</a>
+        <a className="btn" href="app.html#display" target="_blank" rel="noreferrer">Waiting Room Screen</a>
         <span className="hint" style={{ alignSelf: 'center' }}>
           {patients.length} patients · {clinic.nurseCount} nurse{clinic.nurseCount > 1 ? 's' : ''} on duty
         </span>
       </div>
 
-      <h2 className="section-title">Cohort Lanes</h2>
+      <h2 className="section-title">Waiting Groups</h2>
       <div className="lanes">
         {LANE_ORDER.map((lane) => {
           const cfg = COHORT_CONFIGS[lane];
@@ -212,7 +212,7 @@ export default function CommandBoard({ onOpenPass }: { onOpenPass?: (token: stri
                 </span>
                 {laneWaiting.length > 0 && (
                   <span className={`waittag ${oldestWait >= cfg.maxWaitCeilingMin ? 'waittag--over' : ''}`}>
-                    oldest {oldestWait}m / {cfg.maxWaitCeilingMin}m ceiling
+                    longest wait {oldestWait}m{oldestWait >= cfg.maxWaitCeilingMin ? ' · ready to call' : ''}
                   </span>
                 )}
               </div>
@@ -240,7 +240,7 @@ export default function CommandBoard({ onOpenPass }: { onOpenPass?: (token: stri
                   disabled={laneWaiting.length === 0}
                   onClick={() => openDrawerFor(lane, clinic.startBatchSession(lane))}
                 >
-                  {cfg.isBatchable ? 'Start Batch Session' : 'Call Next'}
+                  {cfg.isBatchable ? 'Call Group' : 'Call Next'}
                 </button>
                 {laneActive.length > 0 && (
                   <button className="btn btn--sm" onClick={() => openDrawerFor(lane)}>
@@ -258,13 +258,13 @@ export default function CommandBoard({ onOpenPass }: { onOpenPass?: (token: stri
           <div className="drawer__head">
             <div>
               <strong>{COHORT_CONFIGS[drawerCohort].label}</strong>
-              {activeSessionId && <span className="badge mono" style={{ marginLeft: 8 }}>Batch {activeSessionId}</span>}
-              <div className="hint">{COHORT_CONFIGS[drawerCohort].stationName} — {drawerCheckedIn.length} / {drawerPatients.length} arrived</div>
+              {activeSessionId && <span className="badge mono" style={{ marginLeft: 8 }}>Group {activeSessionId}</span>}
+              <div className="hint">{COHORT_CONFIGS[drawerCohort].stationName} — {drawerCheckedIn.length} of {drawerPatients.length} arrived</div>
             </div>
             <button className="btn btn--sm btn--ghost" onClick={() => { setDrawerCohort(null); setDrawerSession(null); }}>✕</button>
           </div>
           <div className="drawer__list">
-            {drawerPatients.length === 0 && <span className="hint">No patients called in this cohort.</span>}
+            {drawerPatients.length === 0 && <span className="hint">No patients called in this group.</span>}
             {drawerPatients.map((p) => (
               <label className={`checkrow ${p.status === 'completed' ? 'checkrow--done' : ''}`} key={p.id}>
                 <input
@@ -294,21 +294,21 @@ export default function CommandBoard({ onOpenPass }: { onOpenPass?: (token: stri
               disabled={drawerPatients.length === 0}
               onClick={() => { clinic.completeBatch(drawerCohort, { sessionId: activeSessionId ?? undefined, onlyCheckedIn: true }); setDrawerCohort(null); setDrawerSession(null); }}
             >
-              Complete Checked-In ({drawerCheckedIn.length})
+              Finish Arrived ({drawerCheckedIn.length})
             </button>
             <button
               className="btn"
               disabled={drawerPatients.length === 0}
               onClick={() => { clinic.completeBatch(drawerCohort, { sessionId: activeSessionId ?? undefined, onlyCheckedIn: false }); setDrawerCohort(null); setDrawerSession(null); }}
             >
-              Complete All Called ({drawerPatients.length})
+              Finish Whole Group ({drawerPatients.length})
             </button>
             <a className="btn btn--sm" href="app.html#display" target="_blank" rel="noreferrer" style={{ alignSelf: 'center' }}>
-              Open Waiting Room TV
+              Waiting Room Screen
             </a>
           </div>
           <div className="hint" style={{ marginTop: 8 }}>
-            "Complete Checked-In" marks arrived patients done and returns no-show tokens to waiting.
+            "Finish Arrived" completes checked-in patients and puts no-shows back in the waiting group.
           </div>
         </div>
       )}
